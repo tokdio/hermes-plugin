@@ -1,0 +1,402 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://tokdio.com/schema/findings-1.schema.json",
+  "title": "findings/1",
+  "description": "One audit's result. It never holds source text or a secret. Readers ignore unknown keys and refuse another format.",
+  "type": "object",
+  "required": [
+    "format",
+    "audit_id",
+    "job_id",
+    "source",
+    "made",
+    "coverage",
+    "skipped",
+    "dropped",
+    "packages",
+    "findings"
+  ],
+  "properties": {
+    "format": {
+      "const": "findings/1"
+    },
+    "audit_id": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "job_id": {
+      "anyOf": [
+        {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "source": {
+      "type": "object",
+      "required": [
+        "repo",
+        "commit",
+        "dirty"
+      ],
+      "properties": {
+        "repo": {
+          "type": "string",
+          "maxLength": 200,
+          "minLength": 1
+        },
+        "commit": {
+          "anyOf": [
+            {
+              "type": "string",
+              "pattern": "^[0-9a-f]{40}$"
+            },
+            {
+              "const": ""
+            }
+          ],
+          "description": "Empty for a plain folder without git."
+        },
+        "dirty": {
+          "type": "boolean"
+        }
+      }
+    },
+    "made": {
+      "type": "object",
+      "required": [
+        "at",
+        "plugin",
+        "model"
+      ],
+      "properties": {
+        "at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "plugin": {
+          "type": "string",
+          "maxLength": 50
+        },
+        "model": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 200
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      }
+    },
+    "coverage": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "required": [
+          "step",
+          "version",
+          "data",
+          "result",
+          "isolation",
+          "note"
+        ],
+        "properties": {
+          "step": {
+            "enum": [
+              "gitleaks",
+              "trivy",
+              "reading",
+              "history",
+              "pull-request-checks",
+              "data-rules",
+              "browser-names",
+              "copies",
+              "file-size",
+              "settings",
+              "running",
+              "payments",
+              "registries"
+            ]
+          },
+          "version": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "data": {
+            "type": "string",
+            "maxLength": 40,
+            "description": "Date of the scanner's data, YYYY-MM-DDTHH:MM:SSZ, or empty."
+          },
+          "result": {
+            "enum": [
+              "ran",
+              "nothing-to-scan",
+              "failed",
+              "not-run"
+            ]
+          },
+          "isolation": {
+            "enum": [
+              "sandbox-exec",
+              "bwrap",
+              "none",
+              "model-without-tools",
+              "read-only"
+            ]
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "not_read": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "string",
+              "maxLength": 1000,
+              "minLength": 1
+            },
+            "description": "Files the step should have read and could not. The note says why."
+          }
+        }
+      }
+    },
+    "checks": {
+      "type": "array",
+      "maxItems": 50,
+      "description": "What each check read, so that a deleted file does not pass as a fix. Only for checks of single files.",
+      "items": {
+        "type": "object",
+        "required": [
+          "check",
+          "read"
+        ],
+        "properties": {
+          "check": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1
+          },
+          "read": {
+            "type": "array",
+            "maxItems": 50000,
+            "items": {
+              "type": "string",
+              "maxLength": 1000,
+              "minLength": 1
+            }
+          }
+        }
+      }
+    },
+    "skipped": {
+      "type": "object",
+      "required": [
+        "links",
+        "submodules",
+        "settings_not_followed"
+      ],
+      "properties": {
+        "links": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "submodules": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "settings_not_followed": {
+          "type": "array",
+          "maxItems": 1000,
+          "items": {
+            "type": "string",
+            "maxLength": 1000
+          }
+        }
+      }
+    },
+    "dropped": {
+      "type": "integer",
+      "minimum": 0
+    },
+    "packages": {
+      "type": "array",
+      "maxItems": 50000,
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "version",
+          "path"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 300,
+            "minLength": 1
+          },
+          "version": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "path": {
+            "type": "string",
+            "maxLength": 1000,
+            "minLength": 1
+          }
+        }
+      }
+    },
+    "findings": {
+      "type": "array",
+      "maxItems": 2000,
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "audit",
+          "kind",
+          "check",
+          "subject",
+          "severity",
+          "title",
+          "why",
+          "path",
+          "line",
+          "evidence",
+          "list",
+          "list_reason",
+          "order",
+          "found_by"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^f-[0-9a-f]{12}$"
+          },
+          "audit": {
+            "enum": [
+              "security",
+              "checks",
+              "upkeep"
+            ]
+          },
+          "kind": {
+            "enum": [
+              "dependency",
+              "secret",
+              "code"
+            ]
+          },
+          "check": {
+            "type": "string",
+            "maxLength": 200,
+            "minLength": 1
+          },
+          "subject": {
+            "type": "string",
+            "maxLength": 300,
+            "minLength": 1
+          },
+          "severity": {
+            "enum": [
+              "critical",
+              "high",
+              "medium",
+              "low",
+              "unknown"
+            ]
+          },
+          "title": {
+            "type": "string",
+            "maxLength": 120,
+            "minLength": 1
+          },
+          "why": {
+            "type": "string",
+            "maxLength": 600
+          },
+          "what_to_do": {
+            "type": "string",
+            "maxLength": 600,
+            "description": "Written by the plugin's code, never by a model."
+          },
+          "path": {
+            "type": "string",
+            "maxLength": 1000,
+            "minLength": 1
+          },
+          "line": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "evidence": {
+            "type": "object",
+            "required": [],
+            "properties": {
+              "installed": {
+                "type": "string",
+                "maxLength": 200
+              },
+              "fixed": {
+                "type": "string",
+                "maxLength": 400
+              },
+              "advisories": {
+                "type": "array",
+                "maxItems": 200,
+                "items": {
+                  "type": "string",
+                  "maxLength": 100
+                }
+              }
+            }
+          },
+          "list": {
+            "anyOf": [
+              {
+                "enum": [
+                  "fix-first",
+                  "hand-over",
+                  "leave"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "list_reason": {
+            "type": "string",
+            "maxLength": 300
+          },
+          "order": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "found_by": {
+            "enum": [
+              "scanner",
+              "model"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

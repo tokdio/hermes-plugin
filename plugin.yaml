@@ -1,0 +1,66 @@
+name: tokdio
+version: 0.1.0
+manifest_version: 2
+description: "Security audit of your own repository: vulnerable packages, leaked keys, missing checks, open data, copied code and a model's reading, in one report on your disk."
+license: Apache-2.0
+homepage: https://tokdio.com
+requires_hermes: ">=1.0"
+tags: [security, audit]
+provides_tools:
+  - tokdio_audit
+config_schema:
+  repositories:
+    type: list
+    default: []
+    label: Repositories
+    description: 'Repositories you may audit by name: [{"name": "owner/repo", "clone": "git@host:owner/repo.git"}].'
+  connected_accounts:
+    type: list
+    default: []
+    label: Connected GitHub accounts
+    description: 'Optional. GitHub accounts, such as ["me"], whose repositories your Kata server may ask this Hermes to audit without each being listed above. They are cloned from github.com with your own git sign-in. Whoever controls that server could then have any repository of these accounts that you can read audited, and get its findings, but not its code and no found secret.'
+  ask_public_registries:
+    type: bool
+    default: false
+    label: Ask the public registries about your packages
+    description: 'Optional, off. An audit then asks npm, RubyGems and PyPI whether each package your lists name exists, and since when. The names leave your machine, those of private packages without a scope too.'
+  kata_url:
+    type: str
+    default: ""
+    label: Kata address
+    description: Optional. HTTPS address of your own Kata server. Empty means nothing is sent anywhere.
+  kata_token:
+    type: secret
+    env: TOKDIO_KATA_TOKEN
+    label: Kata agent token
+    description: Optional. The token printed by "kata agent add" on your server.
+  ca_file:
+    type: str
+    default: ""
+    label: Certificate authority file
+    description: Optional. PEM file of a private certificate authority for the Kata address.
+  policy_repository:
+    type: str
+    default: ""
+    label: Factory policy repository
+    description: 'Optional, owner/name on your Forgejo, for example tokdio/sindri-policy. The tick reads autonomy.toml there and sends Kata the levels of github.com repositories. Empty means nothing is read or sent.'
+  policy_copy:
+    type: str
+    default: ""
+    label: Your bot's copy of the policy repository
+    description: 'owner/name of a fork the token may write to. A level asked for in Kata is pushed there and opened as a pull request, which you merge yourself. Somebody who took over Kata could make it open such a pull request, never change a level.'
+  forgejo_url:
+    type: str
+    default: ""
+    label: Forgejo address
+    description: HTTPS address of the Forgejo that holds the policy repository.
+  forgejo_token:
+    type: secret
+    env: TOKDIO_FORGEJO_TOKEN
+    label: Forgejo token
+    description: Token of a user with Read only on the policy repository and its own copy of it.
+  forgejo_ca_file:
+    type: str
+    default: ""
+    label: Forgejo certificate authority file
+    description: Optional. PEM file of a private certificate authority for the Forgejo address.

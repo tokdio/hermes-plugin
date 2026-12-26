@@ -1,0 +1,126 @@
+"""One round with Kata, for a scheduled job: print what a person should hear, or nothing."""
+
+import json
+import os
+from pathlib import Path
+
+from . import advice, audit, levels, source
+from .checked import why_it_stopped
+from .kata import Kata, KataFailed, KataRefused
+from .process import ACCOUNT_NOT_ALLOWED, OTHER_FAILURE, AuditFailed, Deadline
+from .reading import ReadingFailed
+
+# Inside the 30 minutes Kata lends a job out for.
+AUDIT_TIME_LIMIT_SECONDS = 20 * 60
+LEVELS_TIME_LIMIT_SECONDS = 5 * 60
+TAKEN_FILE = "notices-printed.json"
+
+
+def _pass_on_notices(kata, notices, data_folder):
+    """Each notice is printed once, also when telling Kata fails."""
+    taken_file = Path(data_folder) / TAKEN_FILE
+    try:
+        printed = json.loads(taken_file.read_text())
+    except FileNotFoundError:
+        printed = []
+    for notice in notices:
+        # Ids and addresses keep two servers' notices apart.
+        key = f"{notice['id']} {notice['url']}"
+        if key not in printed:
+            print(f"{notice['text']}\n{notice['url']}".strip(), flush=True)
+            printed = [*printed[-999:], key]
+            replacement = taken_file.with_suffix(".new")
+            replacement.write_text(json.dumps(printed))
+            os.replace(replacement, taken_file)
+        kata.take_notice(notice["id"])
+
+
+def _address(settings, repository):
+    address = settings.address_of(repository)
+    if address is None:
+        raise AuditFailed(
+            f"Kata asked for {repository!r}, which is not on the list of repositories "
+            "nor in one of the connected_accounts", ACCOUNT_NOT_ALLOWED,
+        )
+    return address
+
+
+def _advise(kata, ctx, settings, request, data_folder, deadline):
+    address = _address(settings, request["repo"])
+    with source.before_and_after(address, request["repo"], deadline, request["commit"]) as (before, after, changed):
+        given = advice.advise(
+            ctx.llm, before, after, changed, request["packages"], request["path"], request["claim"], request["checks"],
+            data_folder, deadline,
+            scrub=lambda text: ctx.redact_text(text, force=True),
+        )
+    kata.send_advice({"job_id": request["job_id"], **given})
+
+
+def _verify(kata, settings, request, data_folder, deadline):
+    """The audit Kata asks for: our own list's address, the named commit, no model."""
+    repository = request["repo"]
+    with source.cloned(_address(settings, repository), repository, deadline, request["commit"]) as code:
+        result = audit.run(
+            code, data_folder, deadline, job_id=request["job_id"], ask_registries=settings.ask_public_registries,
+        )
+    kata.send_audit(result.findings_file.read_bytes())
+
+
+def _look(kata, ctx, settings, request, data_folder, deadline):
+    """A first or a new look at a repository: the default branch as it is now, read by the
+    model too. Kata shows the person why it failed, in fixed words."""
+    repository = request["repo"]
+    try:
+        with source.cloned(_address(settings, repository), repository, deadline) as code:
+            result = audit.run(
+                code, data_folder, deadline, llm=ctx.llm, job_id=request["job_id"],
+                scrub=lambda text: ctx.redact_text(text, force=True),
+                ask_registries=settings.ask_public_registries,
+            )
+        kata.send_audit(result.findings_file.read_bytes())
+    except Exception as failure:
+        if isinstance(failure, KataFailed) and not isinstance(failure, KataRefused):
+            raise  # Kata was not there. It hands the look out again.
+        try:
+            kata.send_failure(request["job_id"], getattr(failure, "reason", OTHER_FAILURE))
+        except KataFailed as not_told:
+            raise AuditFailed(f"{failure}. Kata does not know: {not_told}") from None
+        raise
+
+
+def _do_the_work(ctx, settings, data_folder):
+    kata = Kata(settings.kata_url, settings.kata_token, settings.ca_file)
+    audits, wanted_advice, notices = kata.work()
+    Path(data_folder).mkdir(parents=True, exist_ok=True)
+    _pass_on_notices(kata, notices, data_folder)
+    if audits and audits[0]["commit"]:
+        _verify(kata, settings, audits[0], data_folder, Deadline(AUDIT_TIME_LIMIT_SECONDS))
+    elif audits:
+        _look(kata, ctx, settings, audits[0], data_folder, Deadline(AUDIT_TIME_LIMIT_SECONDS))
+    if wanted_advice:
+        _advise(kata, ctx, settings, wanted_advice[0], data_folder, Deadline(AUDIT_TIME_LIMIT_SECONDS))
+
+
+def _exchange_levels(_ctx, settings, _data_folder):
+    kata = Kata(settings.kata_url, settings.kata_token, settings.ca_file)
+    levels.exchange(kata, settings, Deadline(LEVELS_TIME_LIMIT_SECONDS))
+
+
+def tick(ctx, settings, data_folder):
+    """The exit code. Silence means there was nothing to do."""
+    if not settings.kata_is_set:
+        print("tokdio tick: no Kata address or token is set (hermes plugins config tokdio)")
+        return 1
+    exit_code = 0
+    for part in (_do_the_work, _exchange_levels):
+        try:
+            part(ctx, settings, data_folder)
+        except (AuditFailed, KataFailed, ReadingFailed, levels.LevelsFailed, OSError) as failure:
+            print(f"tokdio tick failed: {failure}")
+            exit_code = 1
+            if isinstance(failure, KataFailed) and not isinstance(failure, KataRefused):
+                break  # Kata is not there for the next part either.
+        except Exception as error:  # noqa: BLE001 told, and the round ends red
+            print(f"tokdio tick failed: {why_it_stopped(error)}")
+            exit_code = 1
+    return exit_code
