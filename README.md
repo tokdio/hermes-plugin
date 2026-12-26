@@ -47,7 +47,7 @@ hermes plugins enable tokdio
 ```
 
 On Linux, [Homebrew](https://brew.sh) installs the same tools. Also install `bubblewrap` with your
-own package manager (`sudo apt install bubblewrap`): without it the scanners run with the network
+own package manager: without it the scanners run with the network
 open, and the report says so.
 
 Hermes scans a plugin before it installs one from an address, and asks you about this one. It
