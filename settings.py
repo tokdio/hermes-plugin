@@ -41,32 +41,24 @@ class Settings:
         return bool(self.kata_url and self.kata_token)
 
 
-def _secret(name):
-    try:
-        from agent.secret_scope import get_secret  # Hermes's own route to secrets
-    except ImportError:
-        return ""
-    return get_secret(name) or ""
-
-
-def load(ctx):
+def load(services):
     repositories = {}
-    for entry in ctx.get_config("repositories", []) or []:
+    for entry in services.settings.get("repositories", []) or []:
         name, address = (entry.get("name"), entry.get("clone")) if isinstance(entry, dict) else (None, None)
         if not name or not address or not re.fullmatch(r"[\w.-]+(/[\w.-]+)+", str(name)):
             raise BadSettings('each repository needs "name" (owner/repository) and "clone" (its address)')
         repositories[str(name)] = str(address)
-    accounts = ctx.get_config("connected_accounts", []) or []
+    accounts = services.settings.get("connected_accounts", []) or []
     if not isinstance(accounts, list) or not all(re.fullmatch(r"[A-Za-z0-9-]+", str(name)) for name in accounts):
         raise BadSettings('connected_accounts is a list of GitHub account names, such as ["me"]')
 
     # Names of packages leave the machine only on a clear yes: "false" as a text is none.
-    ask_public_registries = ctx.get_config("ask_public_registries", False)
+    ask_public_registries = services.settings.get("ask_public_registries", False)
     if not isinstance(ask_public_registries, bool):
         raise BadSettings("ask_public_registries is true or false")
 
     def text(key):
-        return str(ctx.get_config(key, "") or "")
+        return str(services.settings.get(key, "") or "")
 
     for key in ("policy_repository", "policy_copy"):
         if text(key) and not re.fullmatch(r"[\w-][\w.-]*/[\w-][\w.-]*", text(key)):
@@ -74,10 +66,10 @@ def load(ctx):
     return Settings(
         repositories=repositories,
         kata_url=text("kata_url"),
-        kata_token=_secret(TOKEN_VARIABLE),
+        kata_token=services.secrets.get(TOKEN_VARIABLE) or "",
         ca_file=os.path.expanduser(text("ca_file")),
         forgejo_url=text("forgejo_url").rstrip("/"),
-        forgejo_token=_secret(FORGEJO_TOKEN_VARIABLE),
+        forgejo_token=services.secrets.get(FORGEJO_TOKEN_VARIABLE) or "",
         forgejo_ca_file=os.path.expanduser(text("forgejo_ca_file")),
         policy_repository=text("policy_repository"),
         policy_copy=text("policy_copy"),

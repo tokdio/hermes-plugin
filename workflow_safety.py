@@ -88,7 +88,7 @@ def look(code, deadline):
             (copy / name).write_text(text, encoding="utf-8", newline="")
         command = [
             *wrapper, "zizmor", "--offline", "--no-config", "--no-ignores", "--no-exit-codes", "--no-progress",
-            "--color=never", "--collect=all", "--format=json-v1", ".",
+            "--color=never", "--collect=all", "--persona=pedantic", "--format=json-v1", ".",
         ]
         try:
             # What it says beside the result names the files it really audited. It stays in the scratch folder.
@@ -114,8 +114,13 @@ def _findings(report, paths):
             if rule not in RULES or each["determinations"]["confidence"] != "High":
                 continue
             place = next(at for at in each["locations"] if at["symbolic"]["kind"] == "Primary")
+            annotation = place["symbolic"]["annotation"]
             # A right to read everything changes nothing in the repository.
-            if rule == "excessive-permissions" and "read-all" in place["symbolic"]["annotation"]:
+            if rule == "excessive-permissions" and "read-all" in annotation:
+                continue
+            # The pedantic persona is asked for one thing only: zizmor files every right to write
+            # given to a workflow of one job there. Its other such results are not told.
+            if each["determinations"]["persona"] != "Regular" and "write-all" not in annotation:
                 continue
             name = re.search(_COPIED + "$", place["symbolic"]["key"]["Local"]["verbatim_path"]).group()
             key, line = (paths[name], rule), place["concrete"]["location"]["start_point"]["row"] + 1

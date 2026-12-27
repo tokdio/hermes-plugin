@@ -164,7 +164,7 @@ class _Reader:
 
 
 def read(llm, folder, scanner_findings, secret_hits, scrub=None):
-    """(all findings, dropped count, model name). `llm` is Hermes's ctx.llm; `scrub` is
+    """(all findings, dropped count, model name). `llm` is Hermes's services.llm; `scrub` is
     Hermes's own redaction, for secrets that no scanner knew."""
     reader = _Reader(folder, scanner_findings, secret_hits, scrub)
     wanted, seen, model = [], set(), None
@@ -173,23 +173,21 @@ def read(llm, folder, scanner_findings, secret_hits, scrub=None):
         if call == MOST_CALLS:
             blocks.append('This is the last call: "read" must be empty.')
         try:
-            answer = llm.complete_structured(
-                instructions=INSTRUCTIONS + CHECKLIST.read_text(),
-                input=[{"type": "text", "text": block} for block in blocks],
-                json_schema=REPLY, purpose="tokdio.reading", temperature=0.0, max_tokens=8000,
-                timeout=300,
+            answer = llm.structured(
+                INSTRUCTIONS + CHECKLIST.read_text(), blocks, schema=REPLY,
+                purpose="tokdio.reading", temperature=0.0, max_tokens=8000, timeout=300,
             )
         except Exception as error:  # noqa: BLE001 any provider or configuration error of the host
             reason = reader.words(f"{type(error).__name__}: {error}", 200)
             raise ReadingFailed(f"the model call failed ({reason})") from None
         model = answer.model
-        if schema_check.problems(answer.parsed, REPLY):
+        if schema_check.problems(answer.data, REPLY):
             raise ReadingFailed("the model did not answer in the asked form")
-        reader.take(answer.parsed)
+        reader.take(answer.data)
         wanted = [
-            path for path in dict.fromkeys(answer.parsed["read"]) if path in reader.files and path not in seen
+            path for path in dict.fromkeys(answer.data["read"]) if path in reader.files and path not in seen
         ]
-        reader.dropped += sum(path not in reader.files for path in set(answer.parsed["read"]))
+        reader.dropped += sum(path not in reader.files for path in set(answer.data["read"]))
         seen.update(wanted)
         if not wanted or reader.bytes_left <= 0:
             break

@@ -11,30 +11,32 @@ NAME = "tokdio_plugin"
 
 
 def _package():
-    """This folder as a package, whatever it is called. Only it and Python itself are looked in."""
-    import importlib.util
+    """This folder as a package, whatever it is called. Only it and Python itself are looked in, and
+    its __init__.py is not run: that one is for Hermes."""
     from pathlib import Path
+    from types import ModuleType
 
-    here = Path(__file__).resolve().parent
-    spec = importlib.util.spec_from_file_location(NAME, here / "__init__.py", submodule_search_locations=[str(here)])
-    sys.modules[NAME] = module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    package = ModuleType(NAME)
+    package.__path__ = [str(Path(__file__).resolve().parent)]
+    sys.modules[NAME] = package
 
 
-class _NoHermes:
-    """Stands where the commands expect Hermes: nothing is set."""
-
-    def get_config(self, _key, default=None):
+class _NothingSet:
+    def get(self, _name, default=None):
         return default
 
 
-def _reports():
+def _services():
+    """Stands where the commands expect Hermes's services: no setting, no secret and no model."""
     from pathlib import Path
+    from types import SimpleNamespace
 
     folder = Path.home() / ".tokdio"
     folder.mkdir(mode=0o700, exist_ok=True)
     folder.chmod(0o700)
-    return folder
+    return SimpleNamespace(
+        settings=_NothingSet(), secrets=_NothingSet(), llm=None, redaction=SimpleNamespace(redact=str), data_dir=folder
+    )
 
 
 def main(arguments):
@@ -51,11 +53,10 @@ def main(arguments):
     audit = parser.add_subparsers(dest="action", required=True).add_parser("audit", help="Audit a folder")
     audit.add_argument("target", help="The folder of the app")
     asked = parser.parse_args(arguments)
-    asked.no_model = True
     _package()
     from tokdio_plugin import commands
 
-    return commands.command(_NoHermes(), _reports, asked)
+    return commands.audit_command(_services(), print, asked.target, no_model=True)
 
 
 if __name__ == "__main__":

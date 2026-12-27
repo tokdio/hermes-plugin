@@ -1,25 +1,35 @@
-"""tokdio: a security audit of your own repository, from Hermes."""
+"""tokdio: a security audit of your own repository, from Hermes. Only this file knows Hermes's SDK."""
 
-from functools import partial
-from pathlib import Path
+from hermes_sdk import CliArgument, CliContext, CliResult, Plugin, ToolCall
 
 from . import commands
 
-
-def _data_folder():
-    from plugins.plugin_storage import plugin_data_dir
-
-    return plugin_data_dir("tokdio")
+plugin = Plugin()
+plugin.skill("audit", "skills/audit/SKILL.md")
 
 
-def register(ctx):
-    ctx.register_tool(
-        name="tokdio_audit", toolset="tokdio", schema=commands.TOOL_SCHEMA,
-        handler=lambda arguments, **_: commands.tool(ctx, _data_folder, arguments),
-    )
-    ctx.register_cli_command(
-        name="tokdio", help="Security audit of a repository (tokdio)",
-        setup_fn=commands.set_up_parser,
-        handler_fn=partial(commands.command, ctx, _data_folder),
-    )
-    ctx.register_skill("audit", Path(__file__).parent / "skills" / "audit" / "SKILL.md")
+@plugin.tool(toolset="tokdio", summary="Security audit of one repository")
+def tokdio_audit(ctx: ToolCall, target: str, no_model: bool = False) -> str:
+    """Security audit of one repository: vulnerable packages, leaked keys, and a model's reading for access and
+    injection flaws. Writes a report to disk. It never runs the audited code. Load the skill tokdio:audit before
+    telling the person the result.
+
+    target is a repository name from the plugin's list, or a folder path. no_model means scanners only: no model
+    reads the code."""
+    return commands.tool(ctx.services, target, no_model)
+
+
+@plugin.cli_command(
+    "tokdio audit", "Audit a listed repository or a folder",
+    arguments=(
+        CliArgument("target", help="A name from the repositories setting, or a folder"),
+        CliArgument("--no-model", help="Scanners only", flag=True),
+    ),
+)
+def audit_command(ctx: CliContext, args):
+    return CliResult(status=commands.audit_command(ctx.services, ctx.echo, args["target"], args["no_model"]))
+
+
+@plugin.cli_command("tokdio tick", "One round with Kata, for a scheduled job")
+def tick_command(ctx: CliContext, args):
+    return CliResult(status=commands.tick_command(ctx.services, ctx.echo))

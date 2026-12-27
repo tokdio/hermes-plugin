@@ -9,28 +9,12 @@ from .kata import Kata, KataFailed
 from .process import AuditFailed, Deadline
 from .report import not_run
 
-TOOL_SCHEMA = {
-    "name": "tokdio_audit",
-    "description": (
-        "Security audit of one repository: vulnerable packages, leaked keys, and a model's reading "
-        "for access and injection flaws. Writes a report to disk. It never runs the audited code. "
-        "Load the skill tokdio:audit before telling the person the result."
-    ),
-    "parameters": {
-        "type": "object",
-        "properties": {
-            "target": {"type": "string", "description": "A repository name from the plugin's list, or a folder path."},
-            "no_model": {"type": "boolean", "description": "Scanners only, no model reads the code."},
-        },
-        "required": ["target"],
-    },
-}
 MOST_FINDINGS_TOLD = 20
 
 
-def run_audit(ctx, data_folder, target, no_model=False):
-    """(Audit, what happened with Kata)."""
-    configured = settings.load(ctx)
+def run_audit(services, target, no_model):
+    """(Audit, what happened with Kata). `services` are what Hermes gives a plugin."""
+    configured = settings.load(services)
     deadline = Deadline()
     listed = target in configured.repositories
     if listed:
@@ -42,8 +26,7 @@ def run_audit(ctx, data_folder, target, no_model=False):
         raise AuditFailed(f"{target!r} is neither a folder nor a listed repository (listed: {names})")
     with code_of as code:
         result = audit.run(
-            code, data_folder, deadline, llm=None if no_model else ctx.llm,
-            scrub=lambda text: ctx.redact_text(text, force=True),
+            code, services.data_dir, deadline, llm=None if no_model else services.llm, scrub=services.redaction.redact,
             ask_registries=configured.ask_public_registries,
         )
     return result, _send(configured, result, listed)
@@ -86,48 +69,47 @@ def summary(result, sent):
     }
 
 
-def tool(ctx, data_folder, arguments):
+def tool(services, target, no_model):
     try:
-        result, sent = run_audit(ctx, data_folder(), str(arguments["target"]), bool(arguments.get("no_model")))
+        result, sent = run_audit(services, target, no_model)
     except (AuditFailed, settings.BadSettings) as failure:
         return json.dumps({"error": f"No result: the audit failed. {failure}"})
     return json.dumps(summary(result, sent))
 
 
-def set_up_parser(parser):
-    actions = parser.add_subparsers(dest="action", required=True)
-    one = actions.add_parser("audit", help="Audit a listed repository or a folder")
-    one.add_argument("target", help="A name from the repositories setting, or a folder")
-    one.add_argument("--no-model", action="store_true", help="Scanners only")
-    actions.add_parser("tick", help="One round with Kata, for a scheduled job")
-
-
-def command(ctx, data_folder, arguments):
-    """The exit code of `hermes tokdio ...`."""
+def audit_command(services, say, target, no_model):
+    """The exit code of `hermes tokdio audit`. `say` shows the person one text."""
     try:
-        if arguments.action == "tick":
-            return tick.tick(ctx, settings.load(ctx), data_folder())
-        result, sent = run_audit(ctx, data_folder(), arguments.target, arguments.no_model)
+        result, sent = run_audit(services, target, no_model)
     except (AuditFailed, settings.BadSettings) as failure:
-        print(f"tokdio: no result, the {arguments.action} failed. {failure}")
+        say(f"tokdio: no result, the audit failed. {failure}")
         return 1
-    _print(summary(result, sent))
+    say(_in_words(summary(result, sent)))
     if result.reading_failure:
-        print("\nThe model did not read the code. To audit with scanners only, add --no-model.")
+        say("\nThe model did not read the code. To audit with scanners only, add --no-model.")
     return 0
 
 
-def _print(told):
+def tick_command(services, say):
+    """The exit code of `hermes tokdio tick`."""
+    try:
+        configured = settings.load(services)
+    except settings.BadSettings as failure:
+        say(f"tokdio: no result, the tick failed. {failure}")
+        return 1
+    return tick.tick(services, say, configured)
+
+
+def _in_words(told):
     total = sum(told["count_by_severity"].values())
     by_severity = ", ".join(f"{count} {severity}" for severity, count in told["count_by_severity"].items())
-    print(f"{total} findings" + (f" ({by_severity})" if total else ""))
+    lines = [f"{total} findings" + (f" ({by_severity})" if total else "")]
     for each in told["first_findings"]:
         fixed = f", fixed in {each['fixed_in']}" if each["fixed_in"] else ""
         place = f"{each['where']}:{each['line']}" if each["line"] else each["where"]
-        print(f"  {each['severity']:8} {each['what']}  {place}{fixed}")
+        lines.append(f"  {each['severity']:8} {each['what']}  {place}{fixed}")
     if total > len(told["first_findings"]):
-        print(f"  and {total - len(told['first_findings'])} more in the report")
-    print("\nDid not run:")
-    for line in told["not_run"]:
-        print(f"  {line}")
-    print(f"\nReport: {told['report']}\nFindings: {told['findings_file']}\n{told['kata']}")
+        lines.append(f"  and {total - len(told['first_findings'])} more in the report")
+    lines += ["", "Did not run:", *(f"  {line}" for line in told["not_run"])]
+    lines += ["", f"Report: {told['report']}", f"Findings: {told['findings_file']}", told["kata"]]
+    return "\n".join(lines)

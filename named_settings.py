@@ -13,7 +13,8 @@ MOST_NAMED_IN_ONE_FINDING = 8
 _NAME = r"([A-Z][A-Z0-9_]{2,})"
 _READ = re.compile(
     rf"""\b(?:process\.env|import\.meta\.env|Bun\.env)(?:\.{_NAME}\b|\[['"]{_NAME}['"]\])"""
-    rf"""|\bos\.(?:environ\.get|getenv)\(\s*['"]{_NAME}['"](?=\s*\))|\bos\.environ\[['"]{_NAME}['"]\]"""
+    # getenv is Python's, PHP's and Java's.
+    rf"""|\b(?:os\.environ\.get|getenv|GetEnvironmentVariable)\(\s*['"]{_NAME}['"](?=\s*\))|(?:\bos\.environ|\$_ENV)\[['"]{_NAME}['"]\]"""
     rf"""|\bENV\[['"]{_NAME}['"]\]|\bENV\.fetch\(\s*['"]{_NAME}['"]\s*\)(?!\s*(?:\{{|do\b))"""
     rf"""|\bos\.Getenv\("{_NAME}"\)|\benv::var\("{_NAME}"\)|\bDeno\.env\.get\(['"]{_NAME}['"]\)"""
 )

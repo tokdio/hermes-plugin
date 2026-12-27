@@ -25,7 +25,8 @@ Everything the audit does, needs, reads and sends. For the short version see the
    - Could this run anywhere but my laptop? Settings the code needs and nobody wrote down, and no
      build from a clean copy.
    - Would I know if it broke? No error alerts, and no word of a backup of your own database.
-   - Can a stranger say that somebody paid? Stripe's messages whose signature nobody checks.
+   - Can a stranger say that somebody paid? Stripe's messages whose signature nobody checks. The check
+     counts when it is in the file that takes the message, or in one that file names or is named by.
    - Are the settings of my server safe? Docker, Kubernetes and Terraform files, with Trivy.
    - Can a stranger misuse my GitHub workflows? With [zizmor](https://docs.zizmor.sh), when it is installed.
    - Does my Python code do something risky? With [bandit](https://bandit.readthedocs.io), when it is installed.
@@ -90,6 +91,8 @@ stops it from working unless you allow it.
 
 **The plugin**
 
+It needs Hermes 1.1 or newer. `hermes --version` says which one you have, and `hermes update` gets the newest.
+
 ```sh
 hermes plugins install tokdio/hermes-plugin
 hermes plugins enable tokdio
@@ -116,7 +119,7 @@ The same audit runs from a terminal, or from a coding agent such as Claude Code.
 3.11 or newer and the scanners above, and uses scanners only:
 
 ```sh
-git clone --branch v0.3.2 --depth 1 https://github.com/tokdio/hermes-plugin ~/.tokdio/plugin
+git clone --branch v0.4.0 --depth 1 https://github.com/tokdio/hermes-plugin ~/.tokdio/plugin
 python3 -I ~/.tokdio/plugin audit ~/code/my-app
 ```
 
@@ -227,6 +230,13 @@ the policy repository and write to its own copy. Make the copy once, by hand.
 - Packages in a list without exact versions, such as `package.json` without its lockfile or `flask>=2` in
   `requirements.txt`, and lists Trivy cannot read, such as `build.gradle`, `.csproj` or `setup.py`. The report names them.
 - Payment services other than Stripe, and alerts or backups set up outside the repository.
+- Whether a Stripe check runs for a handler that neither names its file nor is named by it (a
+  middleware, a file of the same Go or Java package). The step then says that it could not tell.
+- Which table holds rows that belong to somebody. Everybody who signs in reading a whole table is
+  asked about only when a column names an owner or a person (`user_id`, `created_by`, `email`, a
+  reference to `auth.users` and the like). Other tables of this kind are not told.
+- Whether something is meant to be public. A storage bucket, a table or a rule that anybody can
+  read is told as a question, also for product pictures or a menu. Leave it with that reason.
 - gitleaks skips some paths by its default rules (lockfiles and vendored code among them).
 - Two files whose names differ only in capital letters, on a Mac: the audit stops and says so.
 - In the git history: a file that git takes for binary.

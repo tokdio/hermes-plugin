@@ -18,6 +18,12 @@ _TOKEN = re.compile(r"""
   | (?P<other>.)
 """, re.VERBOSE | re.DOTALL)
 STRANGERS, SIGNED_IN = {"public", "anon"}, "authenticated"
+# A column that says whose a row is, or something about one person.
+_OF_SOMEBODY = re.compile(
+    r"(\w+_)?(email|phone|phone_number|address|street|date_of_birth|birth_date|birthday|salary|iban|ssn|passport_number|tax_id|"
+    r"user_id|owner|owner_id|author_id|created_by|customer_id|account_id|member_id|patient_id|tenant_id|organi[sz]ation_id|org_id|"
+    r"team_id|workspace_id)"
+)
 _SWITCHES_ROW_SECURITY = re.compile(r"\b(en|dis)able\s+row\s+level\s+security", re.IGNORECASE)
 
 # Supabase gives both of them every table; while one keeps it, a browser reaches the table.
@@ -51,6 +57,7 @@ class Table:
     is_secured: bool = False
     is_reachable: bool = True
     rules: dict = field(default_factory=dict)
+    of_somebody: set = field(default_factory=set)
 
 
 @dataclass
@@ -181,6 +188,7 @@ class Replay:
         name = statement.name()
         if not (already_there and name in self.tables):
             self.tables[name] = Table(name, path, statement.line, is_reachable=self.is_reachable_by_default)
+            self.tables[name].of_somebody = _of_somebody(statement.bracketed())
 
     def _drop_table(self, statement, _path):
         statement.take("if", "exists")
@@ -195,6 +203,8 @@ class Replay:
         if table is None:
             return
         rest = _Statement(statement.tokens[statement.at :] or statement.tokens)
+        if rest.peek() == "add":
+            table.of_somebody |= _of_somebody(rest.tokens)
         for words, is_secured in (("enable", True), ("disable", False)):
             rest.at = 0
             if rest.skip_to(words, "row", "level", "security"):
@@ -351,6 +361,15 @@ def _split(tokens):
     return [*values, "".join(current)]
 
 
+def _of_somebody(tokens):
+    """The columns that say so, and a column of any name that points at who signs in."""
+    words = [token.value for token in tokens]
+    named = {token.value for token in tokens if token.kind == "word" and _OF_SOMEBODY.fullmatch(token.value)}
+    if any(words[at : at + 3] == ["auth", ".", "users"] for at in range(len(words))):
+        named.add("a reference to auth.users")
+    return named
+
+
 def _condition(tokens):
     return " ".join(token.value for token in tokens if token.value not in "()")
 
@@ -379,6 +398,15 @@ def _who_and_what(rule):
     return None
 
 
+def _shows_somebody_s_rows_to_all(rule, table):
+    """Many tables are rightly read by all who signed in, so this is asked only of one whose rows
+    have an owner or say something about people."""
+    return bool(
+        table.of_somebody and SIGNED_IN in rule.roles and not rule.only_narrows
+        and rule.command in ("select", "all") and _is_always_true(rule.using)
+    )
+
+
 def findings_of(replay, open_schemas):
     found = []
     for table in replay.tables.values():
@@ -393,11 +421,13 @@ def findings_of(replay, open_schemas):
             continue
         is_narrowed = any(rule.only_narrows for rule in table.rules.values())
         for rule in table.rules.values():
-            if open_to := _who_and_what(rule):
-                if is_narrowed:
-                    replay.undecided.add(rule.path)
-                else:
-                    found.append(_open_rule(rule, shown, *open_to))
+            open_to = _who_and_what(rule)
+            if open_to is None and not _shows_somebody_s_rows_to_all(rule, table):
+                continue
+            if is_narrowed:
+                replay.undecided.add(rule.path)
+            else:
+                found.append(_open_rule(rule, shown, *open_to) if open_to else _who_may_see(rule, table, shown))
     if not replay.buckets_not_followed:
         found += [_public_bucket(bucket) for bucket in replay.buckets.values() if bucket.is_public]
     return found
@@ -419,6 +449,18 @@ def _open_rule(rule, shown, who, what, severity):
         why=f"The rule \"{rule.name}\" lets every request through. Kata read the migrations, not the live database.",
         what_to_do="Is that meant to be so, as for a public list of articles? Then leave this finding with that reason. "
                    "If not, say who may do it, and have a migration replace the rule with one that names them.",
+    )
+
+
+def _who_may_see(rule, table, shown):
+    return finding(
+        "code", OPEN_ROW_RULE, f"{shown}: {rule.name}", rule.path, rule.line, "medium",
+        f"Who may see {shown}? Everybody who signs in reads every row",
+        why=f"The rule \"{rule.name}\" asks only that a person is signed in, and the table has {', '.join(sorted(table.of_somebody))}. "
+            "That is right for a list that colleagues share and wrong for what belongs to one customer, and Kata cannot know which "
+            "this is. It read the migrations, not the live database.",
+        what_to_do="Say who may see these rows. If everybody who signs in may, leave this finding with that reason. If not, have "
+                   "a migration replace the rule with one that names them.",
     )
 
 

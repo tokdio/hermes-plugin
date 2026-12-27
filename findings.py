@@ -95,11 +95,25 @@ def _dependency_finding(name, path, advisories, lines):
     )
 
 
+# Keys that their maker publishes for anybody to develop with, by the SHA-256 of their exact text.
+# Google's two for reCAPTCHA: https://developers.google.com/recaptcha/docs/faq
+PUBLISHED_FOR_DEVELOPMENT = frozenset((
+    "03b970ed8171d73b58bbc9a5c72e3e4eec28503b56b3bb400a0801857dd45614",
+    "f5e95c9954635b65acab57e6d5ea663eb900f06dc8794a90358f5abb1c77d4e0",
+))
+
+
+def _is_published(value):
+    return hashlib.sha256(value.encode("utf-8", "surrogateescape")).hexdigest() in PUBLISHED_FOR_DEVELOPMENT
+
+
 def secret_findings(hits):
     """One finding per place; the subject counts the rule's hits in that file."""
     findings, seen = [], {}
     for hit in sorted(hits, key=lambda hit: (hit.path, hit.rule, hit.line)):
         seen[hit.path, hit.rule] = count = seen.get((hit.path, hit.rule), 0) + 1
+        if _is_published(hit.value):  # Counted all the same, so that the others keep their number.
+            continue
         findings.append(finding(
             "secret", "gitleaks/secret", f"{hit.rule} #{count}", hit.path, hit.line, "high",
             f"A secret is written in this file ({hit.rule})",
@@ -116,7 +130,7 @@ BODY_OF_A_PRIVATE_KEY = re.compile(r"[A-Za-z0-9+/=]{40}")
 
 
 def _is_worth_telling(hit):
-    if STANDS_FOR_A_KEY.search(hit.value):
+    if STANDS_FOR_A_KEY.search(hit.value) or _is_published(hit.value):
         return False
     if hit.rule == "private-key" and not BODY_OF_A_PRIVATE_KEY.search(hit.value):
         return False

@@ -151,21 +151,20 @@ def advise(llm, before, after, changed, packages, path, claim, checks, data_fold
     question, was_shown_whole = _question(found, after.folder, path, claim, checks)
     blocks = [scrub(redaction.blank(block, parts)) for block in question]
     try:
-        answer = llm.complete_structured(
-            instructions=INSTRUCTIONS, input=[{"type": "text", "text": block} for block in blocks],
-            json_schema=REPLY, purpose="tokdio.advice", temperature=0.0, max_tokens=4000, timeout=300,
+        answer = llm.structured(
+            INSTRUCTIONS, blocks, schema=REPLY, purpose="tokdio.advice", temperature=0.0, max_tokens=4000, timeout=300,
         )
     except Exception as error:  # noqa: BLE001 any provider or configuration error of the host
         raise ReadingFailed(
             f"the model call failed ({redaction.one_line(f'{type(error).__name__}: {error}', parts, 200)})"
         ) from None
-    if schema_check.problems(answer.parsed, REPLY):
+    if schema_check.problems(answer.data, REPLY):
         raise ReadingFailed("the model did not answer in the asked form")
     advice = {
-        "recommendation": answer.parsed["recommendation"],
-        **{name: redaction.one_line(answer.parsed[name], parts, most) for name, most in MOST_LETTERS.items()},
+        "recommendation": answer.data["recommendation"],
+        **{name: redaction.one_line(answer.data[name], parts, most) for name, most in MOST_LETTERS.items()},
         "unknown": [
-            redaction.one_line(each, parts, MOST_LETTERS_PER_UNKNOWN) for each in answer.parsed["unknown"][:MOST_UNKNOWNS]
+            redaction.one_line(each, parts, MOST_LETTERS_PER_UNKNOWN) for each in answer.data["unknown"][:MOST_UNKNOWNS]
         ],
         "commit": after.commit, "model": (answer.model or "")[:200],
     }

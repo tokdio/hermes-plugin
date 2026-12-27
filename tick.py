@@ -16,7 +16,7 @@ LEVELS_TIME_LIMIT_SECONDS = 5 * 60
 TAKEN_FILE = "notices-printed.json"
 
 
-def _pass_on_notices(kata, notices, data_folder):
+def _pass_on_notices(kata, say, notices, data_folder):
     """Each notice is printed once, also when telling Kata fails."""
     taken_file = Path(data_folder) / TAKEN_FILE
     try:
@@ -27,7 +27,7 @@ def _pass_on_notices(kata, notices, data_folder):
         # Ids and addresses keep two servers' notices apart.
         key = f"{notice['id']} {notice['url']}"
         if key not in printed:
-            print(f"{notice['text']}\n{notice['url']}".strip(), flush=True)
+            say(f"{notice['text']}\n{notice['url']}".strip())
             printed = [*printed[-999:], key]
             replacement = taken_file.with_suffix(".new")
             replacement.write_text(json.dumps(printed))
@@ -45,13 +45,12 @@ def _address(settings, repository):
     return address
 
 
-def _advise(kata, ctx, settings, request, data_folder, deadline):
+def _advise(kata, services, settings, request, deadline):
     address = _address(settings, request["repo"])
     with source.before_and_after(address, request["repo"], deadline, request["commit"]) as (before, after, changed):
         given = advice.advise(
-            ctx.llm, before, after, changed, request["packages"], request["path"], request["claim"], request["checks"],
-            data_folder, deadline,
-            scrub=lambda text: ctx.redact_text(text, force=True),
+            services.llm, before, after, changed, request["packages"], request["path"], request["claim"], request["checks"],
+            services.data_dir, deadline, scrub=services.redaction.redact,
         )
     kata.send_advice({"job_id": request["job_id"], **given})
 
@@ -66,15 +65,14 @@ def _verify(kata, settings, request, data_folder, deadline):
     kata.send_audit(result.findings_file.read_bytes())
 
 
-def _look(kata, ctx, settings, request, data_folder, deadline):
+def _look(kata, services, settings, request, deadline):
     """A first or a new look at a repository: the default branch as it is now, read by the
     model too. Kata shows the person why it failed, in fixed words."""
     repository = request["repo"]
     try:
         with source.cloned(_address(settings, repository), repository, deadline) as code:
             result = audit.run(
-                code, data_folder, deadline, llm=ctx.llm, job_id=request["job_id"],
-                scrub=lambda text: ctx.redact_text(text, force=True),
+                code, services.data_dir, deadline, llm=services.llm, job_id=request["job_id"], scrub=services.redaction.redact,
                 ask_registries=settings.ask_public_registries,
             )
         kata.send_audit(result.findings_file.read_bytes())
@@ -88,39 +86,39 @@ def _look(kata, ctx, settings, request, data_folder, deadline):
         raise
 
 
-def _do_the_work(ctx, settings, data_folder):
+def _do_the_work(services, say, settings):
     kata = Kata(settings.kata_url, settings.kata_token, settings.ca_file)
     audits, wanted_advice, notices = kata.work()
-    Path(data_folder).mkdir(parents=True, exist_ok=True)
-    _pass_on_notices(kata, notices, data_folder)
+    services.data_dir.mkdir(parents=True, exist_ok=True)
+    _pass_on_notices(kata, say, notices, services.data_dir)
     if audits and audits[0]["commit"]:
-        _verify(kata, settings, audits[0], data_folder, Deadline(AUDIT_TIME_LIMIT_SECONDS))
+        _verify(kata, settings, audits[0], services.data_dir, Deadline(AUDIT_TIME_LIMIT_SECONDS))
     elif audits:
-        _look(kata, ctx, settings, audits[0], data_folder, Deadline(AUDIT_TIME_LIMIT_SECONDS))
+        _look(kata, services, settings, audits[0], Deadline(AUDIT_TIME_LIMIT_SECONDS))
     if wanted_advice:
-        _advise(kata, ctx, settings, wanted_advice[0], data_folder, Deadline(AUDIT_TIME_LIMIT_SECONDS))
+        _advise(kata, services, settings, wanted_advice[0], Deadline(AUDIT_TIME_LIMIT_SECONDS))
 
 
-def _exchange_levels(_ctx, settings, _data_folder):
+def _exchange_levels(_services, _say, settings):
     kata = Kata(settings.kata_url, settings.kata_token, settings.ca_file)
     levels.exchange(kata, settings, Deadline(LEVELS_TIME_LIMIT_SECONDS))
 
 
-def tick(ctx, settings, data_folder):
+def tick(services, say, settings):
     """The exit code. Silence means there was nothing to do."""
     if not settings.kata_is_set:
-        print("tokdio tick: no Kata address or token is set (hermes plugins config tokdio)")
+        say("tokdio tick: no Kata address or token is set (hermes plugins config tokdio)")
         return 1
     exit_code = 0
     for part in (_do_the_work, _exchange_levels):
         try:
-            part(ctx, settings, data_folder)
+            part(services, say, settings)
         except (AuditFailed, KataFailed, ReadingFailed, levels.LevelsFailed, OSError) as failure:
-            print(f"tokdio tick failed: {failure}")
+            say(f"tokdio tick failed: {failure}")
             exit_code = 1
             if isinstance(failure, KataFailed) and not isinstance(failure, KataRefused):
                 break  # Kata is not there for the next part either.
         except Exception as error:  # noqa: BLE001 told, and the round ends red
-            print(f"tokdio tick failed: {why_it_stopped(error)}")
+            say(f"tokdio tick failed: {why_it_stopped(error)}")
             exit_code = 1
     return exit_code
