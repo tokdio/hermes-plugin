@@ -29,6 +29,11 @@ INSTALL_HINTS = {
 NO_NETWORK_PROFILE = "(version 1)(allow default)(deny network*)"
 # Kata lends an audit out for 30 minutes; a long history must not use them up.
 HISTORY_TIME_LIMIT_SECONDS = 300
+# `gitleaks dir` and `gitleaks git` came with 8.19. Ubuntu 24.04 packages 8.16.
+TOO_OLD_GITLEAKS = (
+    "this gitleaks is too old: 8.19 or newer is needed, and Ubuntu's own package is older. "
+    "Take it from https://github.com/gitleaks/gitleaks/releases"
+)
 GITLEAKS_SETTINGS = "[extend]\nuseDefault = true\n"
 
 
@@ -100,7 +105,12 @@ def _gitleaks(mode, root, deadline, **limits):
             "--exit-code", "0", "--report-format", "json", "--report-path", "-",
             "--no-banner", "--log-level", "error",
         ]
-        output = run("gitleaks", command, deadline=deadline, cwd=scratch, **limits)
+        try:
+            output = run("gitleaks", command, deadline=deadline, cwd=scratch, **limits)
+        except ProgramFailed as failure:
+            if f'unknown command "{mode}"' not in failure.error_output:
+                raise
+            raise AuditFailed(TOO_OLD_GITLEAKS, SCANNER_MISSING) from None
     return report_of("gitleaks", output) or [], isolated_by
 
 

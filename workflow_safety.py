@@ -28,10 +28,11 @@ RULES = {
     },
     "excessive-permissions": {
         "severity": "medium",
-        "title": "A build may change everything in your repository",
-        "why": "A workflow asks for all permissions. If any step or outside tool in it is taken over, it can change "
-               "your code and releases.",
-        "what_to_do": "Ask your coding agent to give each job only the permissions it needs.",
+        "title": "A build has more rights than it needs",
+        "why": "A workflow gives a job rights to your repository that it may not need. If a step or an outside tool in "
+               "that job is taken over, it can use them.",
+        "what_to_do": "Ask your coding agent to give each job only the permissions it needs, on that job and not "
+                      "for the whole workflow.",
     },
     "secrets-inherit": {
         "severity": "medium",
@@ -113,7 +114,8 @@ def _findings(report, paths):
             if rule not in RULES or each["determinations"]["confidence"] != "High":
                 continue
             place = next(at for at in each["locations"] if at["symbolic"]["kind"] == "Primary")
-            if rule == "excessive-permissions" and "write-all" not in place["symbolic"]["annotation"]:
+            # A right to read everything changes nothing in the repository.
+            if rule == "excessive-permissions" and "read-all" in place["symbolic"]["annotation"]:
                 continue
             name = re.search(_COPIED + "$", place["symbolic"]["key"]["Local"]["verbatim_path"]).group()
             key, line = (paths[name], rule), place["concrete"]["location"]["start_point"]["row"] + 1
