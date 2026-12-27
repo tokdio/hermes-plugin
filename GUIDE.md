@@ -95,14 +95,19 @@ It needs Hermes 1.1 or newer. `hermes --version` says which one you have, and `h
 
 ```sh
 hermes plugins install tokdio/hermes-plugin
-hermes plugins enable tokdio
 ```
 
 Without Hermes, see [below](#without-hermes).
 
-Hermes scans a plugin before it installs one from an address, and asks you about this one. It
-names `process.py`, which starts git and the scanners, and `named_settings.py`, which searches your code
-for `process.env`. Read both, then decide. Without a terminal Hermes refuses until you add `--force`.
+Hermes scans a plugin before it installs one from an address. For this one it says `BLOCKED` and asks
+"Install anyway?", and then "Enable 'tokdio' now?". It names four files:
+
+- `process.py` starts git and the scanners.
+- `named_settings.py` searches your code for `process.env`. It does not read your settings.
+- `GUIDE.md` and `README.md` hold install commands for you to type, some with `sudo`. The plugin runs none of them.
+
+Read them, then decide. If you said no to the second question, `hermes plugins enable tokdio` switches it on
+later. Without a terminal Hermes refuses until you add `--force`.
 
 ## Use
 
@@ -124,6 +129,7 @@ python3 -I ~/.tokdio/plugin audit ~/code/my-app
 ```
 
 The first audit downloads Trivy's vulnerability database, about 2 GB on disk, and needs a few minutes.
+Let it finish before you start a second one.
 
 The report goes to `~/.tokdio/audits/`. No setting and no token is read, and Kata is not contacted.
 `-I` keeps Python from loading a file of the audited app as a part of itself; without it the audit

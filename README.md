@@ -72,7 +72,7 @@ hermes plugins enable tokdio
 hermes tokdio audit ~/code/my-app
 ```
 
-Hermes scans the plugin first and asks you about two files. [What they do](GUIDE.md#install).
+Hermes scans the plugin first, names four files and asks you twice. [What they do](GUIDE.md#install).
 
 ### Let your coding agent do it
 
