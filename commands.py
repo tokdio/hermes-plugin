@@ -4,9 +4,10 @@ import json
 from collections import Counter
 from pathlib import Path
 
-from . import audit, settings, source, tick
+from . import audit, customer_reports, settings, source, tick
 from .kata import Kata, KataFailed
 from .process import AuditFailed, Deadline
+from .reading import ReadingFailed
 from .report import not_run
 
 MOST_FINDINGS_TOLD = 20
@@ -87,6 +88,38 @@ def audit_command(services, say, target, no_model):
     say(_in_words(summary(result, sent)))
     if result.reading_failure:
         say("\nThe model did not read the code. To audit with scanners only, add --no-model.")
+    return 0
+
+
+def report_command(services, say, repository, message):
+    """The exit code of `hermes tokdio report`. The agent has no such tool: the message is a stranger's text, and
+    an agent with tools must not read it."""
+    try:
+        configured = settings.load(services)
+        if not configured.kata_is_set:
+            raise AuditFailed("no Kata server is set")
+        if repository not in configured.repositories:
+            names = ", ".join(sorted(configured.repositories)) or "none"
+            raise AuditFailed(f"{repository!r} is not a listed repository (listed: {names})")
+        if not message.strip():
+            raise AuditFailed("the message is empty")
+        if len(message) > customer_reports.MOST_LETTERS_OF_MESSAGE:
+            raise AuditFailed(f"the message is longer than {customer_reports.MOST_LETTERS_OF_MESSAGE} letters")
+        deadline = Deadline()
+        with source.cloned(configured.repositories[repository], repository, deadline) as code:
+            written, question = customer_reports.brief_from(
+                services.llm, code, message, deadline, services.redaction.redact
+            )
+        if question:
+            say(f"Too little to start with. Nothing was sent. You could ask the customer:\n\n{question}")
+            return 0
+        Kata(configured.kata_url, configured.kata_token, configured.ca_file).send_customer_report(
+            customer_reports.as_sent(repository, written)
+        )
+    except (AuditFailed, ReadingFailed, KataFailed, settings.BadSettings) as failure:
+        say(f"tokdio: nothing was sent to Kata. {failure}")
+        return 1
+    say(f"{written['title']}\n\n{written['brief']}\n\nSent to Kata. Read it there and decide. The message itself stayed here.")
     return 0
 
 

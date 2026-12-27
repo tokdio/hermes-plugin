@@ -89,6 +89,9 @@ class Kata:
     def send_advice(self, advice):
         self._call("/api/v1/advice", json.dumps(advice).encode())
 
+    def send_customer_report(self, report):
+        self._call("/api/v1/reports", json.dumps(report).encode())
+
     def send_failure(self, job_id, reason):
         """`reason` is one of the fixed words of process.py."""
         self._call(f"/api/v1/work/{urllib.parse.quote(job_id, safe='')}/failed", json.dumps({"reason": reason}).encode())

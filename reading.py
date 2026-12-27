@@ -73,8 +73,10 @@ class ReadingFailed(Exception):
     pass
 
 
-class _Reader:
-    def __init__(self, folder, scanner_findings, secret_hits, scrub):
+class ReadableCode:
+    """The files a model may see: never one that is likely to hold keys, and no found secret."""
+
+    def __init__(self, folder, secret_hits, scrub):
         self.scrub = scrub or (lambda text: text)
         self.folder = Path(folder)
         self.parts = redaction.secret_parts(secret_hits)
@@ -87,10 +89,11 @@ class _Reader:
             for path in self.folder.rglob("*")
             if path.is_file() and not NEVER_SENT.search(path.name)
         )
-        self.scanner_findings = {each["id"]: each for each in scanner_findings}
         self.line_counts = {}
         self.bytes_left = MOST_BYTES_IN_ALL
-        self.notes, self.code_findings, self.dropped = {}, {}, 0
+
+    def listed(self):
+        return sorted(self.files, key=lambda path: not codetext.is_source(path))[:MOST_LISTED_FILES]
 
     def content_of(self, path):
         """The file as the model may see it: numbered, secrets blanked, cut at the limits."""
@@ -106,22 +109,28 @@ class _Reader:
         self.line_counts[path] = len(lines)
         return self.scrub(redaction.blank("\n".join(lines), self.parts))
 
+    def blocks_of(self, paths):
+        contents = ((path, self.content_of(path)) for path in paths)
+        return [f"=== file: {path}\n{content}" for path, content in contents if content is not None]
+
+
+class _Reader(ReadableCode):
+    def __init__(self, folder, scanner_findings, secret_hits, scrub):
+        super().__init__(folder, secret_hits, scrub)
+        self.scanner_findings = {each["id"]: each for each in scanner_findings}
+        self.notes, self.code_findings, self.dropped = {}, {}, 0
+
     def question(self, wanted):
         overview = {
             "findings": [
                 {key: each[key] for key in ("id", "kind", "severity", "title", "why", "subject", "path", "line", "evidence")}
                 for each in self.scanner_findings.values()
             ],
-            "files": sorted(self.files, key=lambda path: not codetext.is_source(path))[:MOST_LISTED_FILES],
+            "files": self.listed(),
             "already_noted": sorted(self.notes),
             "already_found": sorted(self.code_findings),
         }
-        blocks = [redaction.blank(json.dumps(overview), self.parts)]
-        for path in wanted:
-            content = self.content_of(path)
-            if content is not None:
-                blocks.append(f"=== file: {path}\n{content}")
-        return blocks
+        return [redaction.blank(json.dumps(overview), self.parts), *self.blocks_of(wanted)]
 
     def take(self, reply):
         """Keep what refers to something real; count the rest."""

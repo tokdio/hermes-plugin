@@ -124,7 +124,7 @@ The same audit runs from a terminal, or from a coding agent such as Claude Code.
 3.11 or newer and the scanners above, and uses scanners only:
 
 ```sh
-git clone --branch v0.4.0 --depth 1 https://github.com/tokdio/hermes-plugin ~/.tokdio/plugin
+git clone --branch v0.5.0 --depth 1 https://github.com/tokdio/hermes-plugin ~/.tokdio/plugin
 python3 -I ~/.tokdio/plugin audit ~/code/my-app
 ```
 
@@ -185,6 +185,11 @@ left on a branch would hide what that branch changed before.
 - A found secret's value is never written, shown, logged or sent.
 - No telemetry.
 
+For a customer's message your model provider gets the message without email addresses, numbers of seven digits or
+more, keys that gitleaks knows and what a web address says about one customer, the file list, and the files the model asks for, at most four calls, with the same
+blanking. Kata gets the brief, never the message. A name, or a password no pattern knows, can still be in either:
+read the message before you give it, and the brief before you approve it.
+
 For advice your model provider also gets the change, a file list, small files that name the package,
 the workflows, and the pull request's own text, with the same blanking.
 
@@ -207,6 +212,19 @@ itself, always on `github.com`, and clones a private one with the sign-in your o
 github.com (its `credential.helper`). What you accept with this: whoever controls that server can
 have any repository of these accounts that you can read audited, and get its findings. Not its
 code, and no found secret.
+
+## Optional: a customer's message
+
+With a Kata server set, give Hermes what a customer wrote about a fault:
+
+```sh
+pbpaste | hermes tokdio report me/my-app     # or without pbpaste: paste it, then press Control-D
+```
+
+Your model reads it beside the code of that listed repository. Either it writes a short brief, which then waits
+in Kata for you to correct and approve, or the message says too little and you get a question to send back; then
+Kata gets nothing. Kata writes to no customer, and neither does the plugin. The agent in your chat has no
+such tool, because a stranger wrote the message. Kata makes an issue from it only for a private repository.
 
 ## Optional: who merges, chosen in Kata
 

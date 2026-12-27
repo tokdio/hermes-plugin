@@ -1,5 +1,7 @@
 """tokdio: a security audit of your own repository, from Hermes. Only this file knows Hermes's SDK."""
 
+import sys
+
 from hermes_sdk import CliArgument, CliContext, CliResult, Plugin, ToolCall
 
 from . import commands
@@ -28,6 +30,16 @@ def tokdio_audit(ctx: ToolCall, target: str, no_model: bool = False) -> str:
 )
 def audit_command(ctx: CliContext, args):
     return CliResult(status=commands.audit_command(ctx.services, ctx.echo, args["target"], args["no_model"]))
+
+
+@plugin.cli_command(
+    "tokdio report", "Turn a customer's message into a brief for Kata",
+    arguments=(CliArgument("repository", help="A name from the repositories setting. The message comes from standard input"),),
+)
+def report_command(ctx: CliContext, args):
+    if sys.stdin.isatty():
+        ctx.echo("Paste the customer's message, then press Control-D on an empty line.")
+    return CliResult(status=commands.report_command(ctx.services, ctx.echo, args["repository"], sys.stdin.read()))
 
 
 @plugin.cli_command("tokdio tick", "One round with Kata, for a scheduled job")
