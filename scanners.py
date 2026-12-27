@@ -23,6 +23,8 @@ INSTALL_HINTS = {
     "gitleaks": "brew install gitleaks (https://github.com/gitleaks/gitleaks#installing)",
     "trivy": "brew install trivy (https://trivy.dev/latest/getting-started/installation/)",
     "jscpd": "brew install jscpd (https://jscpd.dev)",
+    "zizmor": "brew install zizmor (https://docs.zizmor.sh)",
+    "bandit": "brew install bandit (https://bandit.readthedocs.io)",
 }
 NO_NETWORK_PROFILE = "(version 1)(allow default)(deny network*)"
 # Kata lends an audit out for 30 minutes; a long history must not use them up.

@@ -9,9 +9,8 @@ SECTIONS = (
     ("leave", "Can be left"),
 )
 NEVER_PART_OF_THE_AUDIT = (
-    "No code-pattern scanner ran. Flaws in the code come only from the model's reading, "
-    "and a person has to confirm them.",
-    "Docker, Kubernetes and Terraform settings were not checked.",
+    "Only Python code can be searched for risky patterns. In every other language, flaws in the code come only "
+    "from the model's reading, and a person has to confirm them.",
     "Only files were read: not what is set in the web console of GitHub, Supabase, Firebase or another service, "
     "and not whether a database change was ever applied.",
 )
@@ -22,6 +21,8 @@ STEP_NAMES = {
     "browser-names": "Secrets under a name for the browser", "copies": "Copied code (jscpd)", "file-size": "Very large files",
     "settings": "Settings nobody wrote down", "running": "Whether the app can be rebuilt, watched and restored",
     "payments": "Whether Stripe's messages are checked", "registries": "Whether the packages exist",
+    "server-settings": "Docker, Kubernetes and Terraform settings (Trivy)",
+    "workflow-safety": "GitHub workflows that can be misused (zizmor)", "python-code": "Risky Python code (bandit)",
 }
 MOST_NOT_READ_SHOWN = 10
 STYLE = """

@@ -123,7 +123,10 @@
               "settings",
               "running",
               "payments",
-              "registries"
+              "registries",
+              "server-settings",
+              "workflow-safety",
+              "python-code"
             ]
           },
           "version": {

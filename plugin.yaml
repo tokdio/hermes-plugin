@@ -1,7 +1,7 @@
 name: tokdio
-version: 0.1.0
+version: 0.2.0
 manifest_version: 2
-description: "Security audit of your own repository: vulnerable packages, leaked keys, missing checks, open data, copied code and a model's reading, in one report on your disk."
+description: "Security audit of your own repository: vulnerable packages, leaked keys, unsafe server settings and workflows, missing checks, open data, copied code and a model's reading, in one report on your disk."
 license: Apache-2.0
 homepage: https://tokdio.com
 requires_hermes: ">=1.0"

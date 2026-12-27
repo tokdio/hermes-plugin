@@ -26,6 +26,9 @@ to your disk. It never runs the code it audits.
      build from a clean copy.
    - Would I know if it broke? No error alerts, and no word of a backup of your own database.
    - Can a stranger say that somebody paid? Stripe's messages whose signature nobody checks.
+   - Are the settings of my server safe? Docker, Kubernetes and Terraform files, with Trivy.
+   - Can a stranger misuse my GitHub workflows? With [zizmor](https://docs.zizmor.sh), when it is installed.
+   - Does my Python code do something risky? With [bandit](https://bandit.readthedocs.io), when it is installed.
    - Are these packages real? Only when you set `ask_public_registries` to true.
 5. **Has your Hermes model read the code** against [a short security checklist](checklist.md):
    missing authorization, untrusted input reaching a query, command, path or page, secret
@@ -42,6 +45,7 @@ You need `git`, `gitleaks` and `trivy` (tried with gitleaks 8.30.1 and Trivy 0.7
 ```sh
 brew install git gitleaks trivy
 brew install jscpd   # optional, finds copied code (tried with 5.4.4)
+brew install zizmor bandit   # optional, GitHub workflows and Python (tried with 1.33.1 and 1.9.4)
 hermes plugins install tokdio/hermes-plugin
 hermes plugins enable tokdio
 ```
@@ -143,9 +147,13 @@ the policy repository and write to its own copy. Make the copy once, by hand.
 
 ## What it does not check
 
-- No code-pattern scanner (SAST). Flaws in code come from the model's reading alone and need a
-  person to confirm them.
-- No Docker, Kubernetes or Terraform settings.
+- Risky patterns in code (SAST) in any language but Python. There, flaws come from the model's
+  reading alone and need a person to confirm them.
+- Every rule of the scanners. For server settings, workflows and Python only a chosen few are told,
+  where a person should act.
+- Helm charts, CloudFormation and Docker Compose files, and which user a container's base image sets.
+- In workflows: `pull_request_target` as such, and actions that are not pinned to a commit.
+- In Python: database queries built from text, and passwords written into the code beyond what gitleaks finds.
 - In the git history: a password without a known form, unless it stood in an `.env` file, and
   a key in a test. A shallow clone is reported as not searched.
 - Your provider's web console and the live database: whether a migration was applied is not seen.

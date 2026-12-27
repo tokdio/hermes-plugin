@@ -16,12 +16,15 @@ from . import (
     named_settings,
     payments,
     public_packages,
+    python_code,
     reading,
     redaction,
     report,
     running,
     scanners,
+    server_settings,
     upkeep,
+    workflow_safety,
 )
 from .checked import (
     MOST_TOLD,
@@ -75,6 +78,9 @@ def run(code, data_folder, deadline, *, llm=None, job_id=None, scrub=None, ask_r
         "settings": checked(named_settings.look, code, deadline),
         "running": checked(running.look, code, deadline),
         "payments": checked(payments.look, code, deadline),
+        "server-settings": checked(server_settings.look, code, deadline),
+        "workflow-safety": checked(workflow_safety.look, code, deadline),
+        "python-code": checked(python_code.look, code, deadline),
     }
     if ask_registries:
         steps["registries"] = checked(public_packages.look, code, deadline)
