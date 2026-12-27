@@ -168,6 +168,16 @@
               "minLength": 1
             },
             "description": "Files the step should have read and could not. The note says why."
+          },
+          "unknown_kinds": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "type": "string",
+              "maxLength": 1000,
+              "minLength": 1
+            },
+            "description": "Those of not_read that are of a kind the step cannot read at all."
           }
         }
       }

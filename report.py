@@ -49,7 +49,7 @@ def not_run(document):
     for step in document["coverage"]:
         name = STEP_NAMES[step["step"]]
         if step["result"] == "nothing-to-scan":
-            missing = "found no lockfile, so no package was checked" if step["step"] == "trivy" else "found nothing to check"
+            missing = "found no list of packages, so there was none to check" if step["step"] == "trivy" else "found nothing to check"
             gaps.append(f"{name}: {missing}.")
         elif step["result"] != "ran":
             gaps.append(f"{name}: {step['result'].replace('-', ' ')} ({step['note']}).")

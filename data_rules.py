@@ -22,8 +22,7 @@ _HOLDS_A_SECRET = re.compile(
 _IS_A_SWITCH = re.compile(r"""\s*(?:=+|!==?|:|\?\?|\|\|)\s*["']?(?:true|false|on|off|yes|no|0|1)["']?(?![\w-])""", re.IGNORECASE)
 _COMMENT_LINE = re.compile(r"^\s*(//|#|\*|/\*|<!--)")
 PACKAGE_LISTS = {
-    *lockfiles.LOCKFILES_OF, "requirements.txt", "go.mod", "pubspec.yaml", "Podfile", "build.gradle", "build.gradle.kts",
-    "libs.versions.toml", "Package.swift", "Package.resolved",
+    *lockfiles.LOCKFILES_OF, *lockfiles.ALWAYS_READ, "build.gradle", "build.gradle.kts", "libs.versions.toml",
 }
 _THEIR_NAME = re.compile(r"supabase|firebase|firestore", re.IGNORECASE)
 _SETTINGS_ENDINGS = (".yml", ".yaml", ".toml")

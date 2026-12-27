@@ -33,8 +33,9 @@ Everything the audit does, needs, reads and sends. For the short version see the
 5. **Has your Hermes model read the code** against [a short security checklist](checklist.md):
    missing authorization, untrusted input reaching a query, command, path or page, secret
    handling, CI that runs untrusted code. What only you can know comes as a question, such as
-   "Should anyone be able to see orders without signing in?" The model has no tools. It can explain and order the
-   scanners' findings and add its own, marked as its own. It cannot remove one.
+   "Should anyone be able to see orders without signing in?" The model has no tools. It can order the
+   scanners' findings, explain one that has no explanation yet, and add its own, marked as its own. It cannot
+   remove one, or change its title.
 6. **Writes** `findings.json` (format `findings/1`) and `report.html` to
    `<hermes home>/plugin-data/tokdio/audits/`.
 
@@ -115,7 +116,7 @@ The same audit runs from a terminal, or from a coding agent such as Claude Code.
 3.11 or newer and the scanners above, and uses scanners only:
 
 ```sh
-git clone --branch v0.3.1 --depth 1 https://github.com/tokdio/hermes-plugin ~/.tokdio/plugin
+git clone --branch v0.3.2 --depth 1 https://github.com/tokdio/hermes-plugin ~/.tokdio/plugin
 python3 -I ~/.tokdio/plugin audit ~/code/my-app
 ```
 
@@ -223,7 +224,8 @@ the policy repository and write to its own copy. Make the copy once, by hand.
 - Your provider's web console and the live database: whether a migration was applied is not seen.
 - Checks that run at a service other than GitHub or Forgejo Actions are named, not judged.
 - A file over 1 MB, in the checks of point 4. The report names it.
-- Packages without a lockfile. The report names them.
+- Packages in a list without exact versions, such as `package.json` without its lockfile or `flask>=2` in
+  `requirements.txt`, and lists Trivy cannot read, such as `build.gradle`, `.csproj` or `setup.py`. The report names them.
 - Payment services other than Stripe, and alerts or backups set up outside the repository.
 - gitleaks skips some paths by its default rules (lockfiles and vendored code among them).
 - Two files whose names differ only in capital letters, on a Mac: the audit stops and says so.

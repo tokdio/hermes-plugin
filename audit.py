@@ -62,7 +62,7 @@ def run(code, data_folder, deadline, *, llm=None, job_id=None, scrub=None, ask_r
     cache = Path(data_folder) / "trivy-cache"
     cache.mkdir(parents=True, exist_ok=True)
     trivy_report, trivy_line = scanners.scan_packages(code.folder, cache, deadline)
-    trivy_line = _with_missing_lockfiles(trivy_line, code.folder, deadline)
+    trivy_line = _with_lists_not_read(trivy_line, code.folder, deadline)
     found, packages = dependency_findings(trivy_report)
     found += secret_findings(hits)
     past_hits, history_line, past_findings = _history(code, hits, deadline)
@@ -132,15 +132,28 @@ def _within_limit(paths):
     return listed
 
 
-def _with_missing_lockfiles(trivy_line, folder, deadline):
+def _with_lists_not_read(trivy_line, folder, deadline):
+    """"nothing-to-scan" stays only where there is no list of packages that somebody could have missed."""
+    without_versions, unknown_kinds, notes = [], [], [trivy_line["note"]]
+    nothing_read = trivy_line["result"] == "nothing-to-scan"
     try:
-        without = lockfiles.package_lists_without_one(folder, deadline.within(TIME_LIMIT_SECONDS))
+        limit = deadline.within(TIME_LIMIT_SECONDS)
+        without_versions = lockfiles.without_versions(folder, limit)
+        unknown_kinds = lockfiles.of_a_kind_not_read(folder, limit)
+        if without_versions:
+            notes.append(lockfiles.NO_VERSIONS)
+        if unknown_kinds:
+            notes.append(lockfiles.KIND_NOT_READ)
+        if nothing_read and not without_versions and not unknown_kinds and lockfiles.has_a_language_with_other_lists(folder):
+            notes.append(lockfiles.NO_LIST_KNOWN)
     except Exception as error:  # noqa: BLE001 told as this step's own failure
-        note = f"nobody could tell which package lists have no lockfile: {why_it_stopped(error)}"
-        return {**trivy_line, "note": ". ".join(filter(None, (trivy_line["note"], note)))[:300]}
-    if without:
-        trivy_line = {**trivy_line, "note": ". ".join(filter(None, (trivy_line["note"], lockfiles.NOTE)))}
-    return with_not_read(trivy_line, without)
+        notes.append(f"nobody could tell which package lists were not read: {why_it_stopped(error)}")
+    was_missed = nothing_read and len(notes) > 1
+    line = with_not_read({
+        **trivy_line, "result": "not-run" if was_missed else trivy_line["result"], "note": ". ".join(filter(None, notes))[:300],
+    }, without_versions + unknown_kinds)
+    named = [path for path in line.get("not_read", []) if path in {each[:1000] for each in unknown_kinds}]
+    return {**line, "unknown_kinds": named} if named else line
 
 
 def _history(code, hits_in_files, deadline):
