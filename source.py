@@ -27,6 +27,9 @@ GIT_TIME_LIMIT_SECONDS = 600
 METADATA_GIT_FOLDER = Path("metadata", ".git")
 SUBMODULE_TREE_MODE = "160000"
 ABSENT_TREE_MODE, FILE_TREE_MODES = "000000", {"100644", "100755"}
+# A .gitattributes in the code can have git write a file in another encoding, or leave it out
+# of the history as binary, and a scanner then finds nothing in it. git obeys this file first.
+NO_ATTRIBUTES = "* -text !eol !working-tree-encoding -ident -filter !diff\n"
 
 
 @dataclass
@@ -100,13 +103,28 @@ def _clone(deadline, clone_address, *arguments):
         raise
 
 
-def _submodule_paths(deadline, git_folder, commit):
+def _take_files_as_they_are(git_folder):
+    information = Path(git_folder) / "info"
+    information.mkdir(exist_ok=True)
+    (information / "attributes").write_text(NO_ATTRIBUTES)
+
+
+def _tree(deadline, git_folder, commit):
+    """(paths of files and links, paths of submodules) of a commit."""
     listing = _git(deadline, "--git-dir", git_folder, "ls-tree", "-r", "-z", commit)
-    return {
-        entry.split("\t", 1)[1]
-        for entry in listing.split("\0")
-        if entry.startswith(SUBMODULE_TREE_MODE)
-    }
+    files, submodules = set(), set()
+    for entry in filter(None, listing.split("\0")):
+        mode, path = entry.split("\t", 1)
+        (submodules if mode.startswith(SUBMODULE_TREE_MODE) else files).add(path)
+    return files, submodules
+
+
+def _require_all(files, folder):
+    """On a disk that does not tell A from a, one file takes the place of the other."""
+    written = sum(path.is_symlink() or not path.is_dir() for path in Path(folder).rglob("*"))
+    if written != len(files):
+        raise AuditFailed(f"{written} of {len(files)} files could be written, so not all would be read. "
+                          "Names that differ only in capital letters are one file on this computer")
 
 
 def _fetch(deadline, clone_address, git_folder, commit):
@@ -138,6 +156,7 @@ def before_and_after(clone_address, repository, deadline, commit):
     with tempfile.TemporaryDirectory(prefix="tokdio-") as scratch:
         git_folder = str(Path(scratch) / "git")
         _clone(deadline, clone_address, "--bare", "--", clone_address, git_folder)
+        _take_files_as_they_are(git_folder)
         _fetch(deadline, clone_address, git_folder, commit)
         try:
             started_from = _git(deadline, "--git-dir", git_folder, "merge-base", "HEAD", commit).strip()
@@ -152,6 +171,7 @@ def before_and_after(clone_address, repository, deadline, commit):
             in_folder = ("--git-dir", git_folder, "--work-tree", str(folder))
             _git(deadline, *in_folder, "read-tree", wanted)
             _git(deadline, *in_folder, "checkout-index", "--all", "--force", f"--prefix={folder}/")
+            _require_all(_tree(deadline, git_folder, wanted)[0], folder)
             code = Code(folder, repository, wanted, dirty=False)
             _clean(code)
             codes.append(code)
@@ -165,6 +185,7 @@ def cloned(clone_address, repository, deadline, commit=None):
         folder = Path(scratch) / "code"
         _clone(deadline, clone_address, "--no-checkout", "--", clone_address, str(folder))
         git_folder = str(folder / ".git")
+        _take_files_as_they_are(git_folder)
         if commit:
             _fetch(deadline, clone_address, git_folder, commit)
         else:
@@ -173,8 +194,9 @@ def cloned(clone_address, repository, deadline, commit=None):
             _git(deadline, "-C", str(folder), "checkout", "--quiet", "--detach", commit, "--")
         except AuditFailed:
             raise AuditFailed(f"commit {commit} is not in the repository") from None
-        submodules = _submodule_paths(deadline, git_folder, commit)
+        files, submodules = _tree(deadline, git_folder, commit)
         history = _history(Path(git_folder).rename(Path(scratch) / "history.git"))
+        _require_all(files, folder)
         code = Code(folder, repository, commit, dirty=False, submodules=len(submodules), history=history)
         _clean(code)
         yield code
@@ -205,6 +227,7 @@ def _state_of(original, scratch, deadline):
     metadata = (scratch / METADATA_GIT_FOLDER).parent
     _git(deadline, "clone", "--quiet", "--no-checkout", "--no-hardlinks", "--", str(original), str(metadata))
     git_folder = str(scratch / METADATA_GIT_FOLDER)
+    _take_files_as_they_are(git_folder)
     try:
         commit = _git(deadline, "--git-dir", git_folder, "rev-parse", "--verify", "HEAD").strip()
     except AuditFailed:
@@ -212,7 +235,7 @@ def _state_of(original, scratch, deadline):
     in_folder = ("--git-dir", git_folder, "--work-tree", str(original))
     _git(deadline, *in_folder, "read-tree", commit)
     changes = _git(deadline, *in_folder, "status", "--porcelain", "--ignore-submodules=all")
-    return commit, bool(changes.strip()), _submodule_paths(deadline, git_folder, commit)
+    return commit, bool(changes.strip()), _tree(deadline, git_folder, commit)[1]
 
 
 def _copy(original, code, submodules):

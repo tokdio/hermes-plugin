@@ -1,0 +1,233 @@
+# The guide
+
+Everything the audit does, needs, reads and sends. For the short version see the [README](README.md).
+
+## What it does
+
+1. **Gets the code**: clones a repository from your list, or copies a folder. Links are removed.
+   No hook, filter, submodule or install script runs.
+2. **Ignores the code's own scanner settings**: `.gitleaks.toml`, `.gitleaksignore`,
+   `.trivyignore`, `.trivyignore.yaml`, `trivy.yaml` and `gitleaks:allow` comments hide nothing.
+   Neither does a `.gitattributes`: each file is read as it is stored.
+   The report names the files it did not follow.
+3. **Scans** with [gitleaks](https://github.com/gitleaks/gitleaks) (keys and passwords) and
+   [Trivy](https://github.com/aquasecurity/trivy) (vulnerable packages). On macOS both run with
+   the network blocked by `sandbox-exec`; on Linux by `bwrap` when it is installed. The report
+   says which.
+4. **Asks more questions by code**, and says for each finding what to do:
+   - Is a key still in the git history? Only keys of a known form are told.
+   - Does anything check a change? No check on pull requests, a check that cannot fail, a build
+     told to ignore errors.
+   - Can strangers see my customers' data? Supabase migrations, Firebase rules, and secrets under
+     a name the browser gets (`NEXT_PUBLIC_`, `VITE_`).
+   - Can AI keep working on this? Copied code, with [jscpd](https://github.com/kucherenko/jscpd),
+     and very large files. The copies whose files changed most often come first.
+   - Could this run anywhere but my laptop? Settings the code needs and nobody wrote down, and no
+     build from a clean copy.
+   - Would I know if it broke? No error alerts, and no word of a backup of your own database.
+   - Can a stranger say that somebody paid? Stripe's messages whose signature nobody checks.
+   - Are the settings of my server safe? Docker, Kubernetes and Terraform files, with Trivy.
+   - Can a stranger misuse my GitHub workflows? With [zizmor](https://docs.zizmor.sh), when it is installed.
+   - Does my Python code do something risky? With [bandit](https://bandit.readthedocs.io), when it is installed.
+   - Are these packages real? Only when you set `ask_public_registries` to true.
+5. **Has your Hermes model read the code** against [a short security checklist](checklist.md):
+   missing authorization, untrusted input reaching a query, command, path or page, secret
+   handling, CI that runs untrusted code. What only you can know comes as a question, such as
+   "Should anyone be able to see orders without signing in?" The model has no tools. It can explain and order the
+   scanners' findings and add its own, marked as its own. It cannot remove one.
+6. **Writes** `findings.json` (format `findings/1`) and `report.html` to
+   `<hermes home>/plugin-data/tokdio/audits/`.
+
+## Install
+
+The scanners are open tools made by others. Install the ones that are needed, and any of the rest:
+
+| Tool | Looks for | |
+|---|---|---|
+| [gitleaks](https://github.com/gitleaks/gitleaks) 8.19 or newer | Keys and passwords, in the files and in the git history | Needed |
+| [Trivy](https://trivy.dev) | Packages with known holes; unsafe Docker, Kubernetes and Terraform settings | Needed |
+| [zizmor](https://docs.zizmor.sh) | GitHub workflows a stranger can misuse | Optional |
+| [bandit](https://bandit.readthedocs.io) | Risky Python code | Optional |
+| [jscpd](https://jscpd.dev) | The same code copied in many places, 60 lines or more | Optional |
+| `git` | Gets a copy of your code | Needed |
+| [bubblewrap](https://github.com/containers/bubblewrap) | Cuts the scanners off from the network, on Linux | Recommended |
+
+Without an optional tool the report says that its check did not run. Tried with gitleaks 8.30.1,
+Trivy 0.77.0, zizmor 1.33.1, bandit 1.9.4 and jscpd 5.4.4. There is no version for Windows.
+
+**On a Mac, or on Linux with [Homebrew](https://brew.sh)**
+
+```sh
+brew install git gitleaks trivy
+brew install zizmor bandit jscpd   # optional
+```
+
+**On Ubuntu or Debian without Homebrew**
+
+```sh
+sudo apt-get install -y git bubblewrap wget gnupg pipx
+
+# Trivy, from its makers' own package source
+wget -qO - https://aquasecurity.github.io/trivy-repo/deb/public.key | gpg --dearmor | sudo tee /usr/share/keyrings/trivy.gpg > /dev/null
+echo "deb [signed-by=/usr/share/keyrings/trivy.gpg] https://aquasecurity.github.io/trivy-repo/deb generic main" | sudo tee /etc/apt/sources.list.d/trivy.list
+sudo apt-get update && sudo apt-get install -y trivy
+
+# gitleaks, from its release: Ubuntu 24.04's own package is too old. On an ARM computer write arm64 for x64.
+cd "$(mktemp -d)"
+wget https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+wget https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_checksums.txt
+sha256sum --check --ignore-missing gitleaks_8.30.1_checksums.txt   # must say OK
+tar -xzf gitleaks_8.30.1_linux_*.tar.gz gitleaks && sudo install gitleaks /usr/local/bin/
+
+pipx install zizmor && pipx install bandit   # optional
+pipx ensurepath                              # then open a new terminal, or Kata cannot find those two
+sudo npm install -g jscpd                    # optional, needs Node.js; no sudo if you use nvm or mise
+```
+
+Without `bubblewrap` the scanners run with the network open, and the report says so. Ubuntu 24.04
+stops it from working unless you allow it.
+
+**The plugin**
+
+```sh
+hermes plugins install tokdio/hermes-plugin
+hermes plugins enable tokdio
+```
+
+Without Hermes, see [below](#without-hermes).
+
+Hermes scans a plugin before it installs one from an address, and asks you about this one. It
+names `process.py`, which starts git and the scanners, and `named_settings.py`, which searches your code
+for `process.env`. Read both, then decide. Without a terminal Hermes refuses until you add `--force`.
+
+## Use
+
+```sh
+hermes tokdio audit ~/code/my-app              # with your model
+hermes tokdio audit ~/code/my-app --no-model   # scanners only
+```
+
+Or ask in a chat: "audit ~/code/my-app".
+
+### Without Hermes
+
+The same audit runs from a terminal, or from a coding agent such as Claude Code. It needs Python
+3.11 or newer and the scanners above, and uses scanners only:
+
+```sh
+git clone --branch v0.3.1 --depth 1 https://github.com/tokdio/hermes-plugin ~/.tokdio/plugin
+python3 -I ~/.tokdio/plugin audit ~/code/my-app
+```
+
+The first audit downloads Trivy's vulnerability database, about 2 GB on disk, and needs a few minutes.
+
+The report goes to `~/.tokdio/audits/`. No setting and no token is read, and Kata is not contacted.
+`-I` keeps Python from loading a file of the audited app as a part of itself; without it the audit
+does not start. An audit that could not finish says so and ends with exit code 1. What a coding
+agent reads, of the report or of your code, its own provider sees: tell it not to open a file in which
+a key was found.
+
+To have a coding agent do all of it, copy the text in the [README](README.md#let-your-coding-agent-do-it).
+
+### By name
+
+To audit by name, set `repositories` with `hermes plugins config tokdio`:
+
+```json
+[{"name": "me/my-app", "clone": "git@example.com:me/my-app.git"}]
+```
+
+git runs without your user settings, so use an SSH address for a private repository.
+
+## Advice before a merge
+
+When a fix waits in Kata, the tick also advises whether to merge its pull request. It compares
+the code before and after, scans both, and gives the model the change, a few files of the
+repository and what the pull request says about itself. For an npm package it downloads the
+published source of up to three packages that ask for the changed one from `registry.npmjs.org`,
+so their names and versions are seen there. That source is read, never installed or run. Kata
+gets the advice, not the code. Code can only make the model's advice stricter.
+
+List a repository for this by its address on the server, not by a folder on your disk: a folder
+left on a branch would hide what that branch changed before.
+
+## What is read and what leaves your machine
+
+- **registry.npmjs.org, api.npmjs.org, rubygems.org and pypi.org**, only with
+  `ask_public_registries`: the names of the packages your lists ask for, private ones too. Lists that
+  use another registry are left out.
+- **registry.npmjs.org**, for advice before a merge: the names and versions of up to three
+  packages that ask for the changed one, private ones too.
+- **Read:** the files of the folder or commit you name, including files git ignores in a folder
+  audit. Nothing else of yours.
+- **Trivy** downloads its vulnerability database from its official registry before each scan.
+  No code is involved in that step, and the scan itself is offline.
+- **Your model provider** gets, unless you use `--no-model`: the scanners' findings, the file
+  list, and the files the model asks for (at most 40 kB each, 400 kB in all, six calls). Lines
+  where gitleaks found a secret are blanked, and `.env*`, `*.pem`, `*.key` and `id_*` files are
+  never sent. A secret that neither gitleaks nor Hermes's redaction recognises can be sent with
+  the file it is in.
+- **git** contacts the address of a repository you listed.
+- **Kata**, only if you set both its address and token: the findings file of a listed
+  repository or of one in your connected accounts, which holds no source code and no secret, the
+  advice a model wrote, and one fixed word when an audit it asked for failed. HTTPS only, except `localhost`.
+  Without them the plugin talks to no server of ours or anyone's besides the ones above.
+- A found secret's value is never written, shown, logged or sent.
+- No telemetry.
+
+For advice your model provider also gets the change, a file list, small files that name the package,
+the workflows, and the pull request's own text, with the same blanking.
+
+## Optional: a Kata server
+
+With `kata_url`, `kata_token` and, for a private certificate authority, `ca_file` set,
+`hermes tokdio tick` does one round: prints the server's notices and runs one audit it asks
+for, or else gives the advice it asks for, with your model. An audit of a named commit, to prove
+a fix, uses no model. A look at a repository, asked for with a button in Kata, uses your model. Run it from a scheduled Hermes job without
+a model. It prints nothing when there is nothing to do.
+
+It reads only repositories on your list, until you set `connected_accounts`:
+
+```json
+["me"]
+```
+
+Then your server may also name any repository of these GitHub accounts. Hermes builds the address
+itself, always on `github.com`, and clones a private one with the sign-in your own git has for
+github.com (its `credential.helper`). What you accept with this: whoever controls that server can
+have any repository of these accounts that you can read audited, and get its findings. Not its
+code, and no found secret.
+
+## Optional: who merges, chosen in Kata
+
+With `policy_repository` set, the tick also reads `autonomy.toml` (the factory's policy) from
+your Forgejo and sends Kata the level of each `github:` repository named there, and the default.
+No other repository's name leaves your machine. A level a person asks for in Kata becomes a pull
+request from `policy_copy` that changes only `ceiling` and `start` of that repository and keeps
+every comment. You merge it on Forgejo, or nothing changes. L3 is refused for GitHub.
+
+Set `forgejo_url`, `policy_repository`, `policy_copy` and the token of a user that may only read
+the policy repository and write to its own copy. Make the copy once, by hand.
+
+## What it does not check
+
+- Risky patterns in code (SAST) in any language but Python. There, flaws come from the model's
+  reading alone and need a person to confirm them.
+- Every rule of the scanners. For server settings, workflows and Python only a chosen few are told,
+  where a person should act.
+- Helm charts, CloudFormation and Docker Compose files, and which user a container's base image sets.
+- In workflows: `pull_request_target` as such, and actions that are not pinned to a commit.
+- In Python: database queries built from text, and passwords written into the code beyond what gitleaks finds.
+- In the git history: a password without a known form, unless it stood in an `.env` file, and
+  a key in a test. A shallow clone is reported as not searched.
+- Your provider's web console and the live database: whether a migration was applied is not seen.
+- Checks that run at a service other than GitHub or Forgejo Actions are named, not judged.
+- A file over 1 MB, in the checks of point 4. The report names it.
+- Packages without a lockfile. The report names them.
+- Payment services other than Stripe, and alerts or backups set up outside the repository.
+- gitleaks skips some paths by its default rules (lockfiles and vendored code among them).
+- Two files whose names differ only in capital letters, on a Mac: the audit stops and says so.
+- In the git history: a file that git takes for binary.
+- The scanners are not in a container. A flaw in a scanner's parser could read your files, so
+  audit code you have some reason to trust.
+- A report with no findings does not mean the code is safe.
