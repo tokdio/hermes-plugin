@@ -148,7 +148,7 @@ The same audit runs from a terminal, or from a coding agent such as Claude Code.
 3.11 or newer and the scanners above, and uses scanners only:
 
 ```sh
-git clone --branch v0.6.2 --depth 1 https://github.com/tokdio/hermes-plugin ~/.tokdio/plugin
+git clone --branch v0.7.0 --depth 1 https://github.com/tokdio/hermes-plugin ~/.tokdio/plugin
 python3 -I ~/.tokdio/plugin audit ~/code/my-app
 ```
 
@@ -204,10 +204,12 @@ left on a branch would hide what that branch changed before.
   never sent. A secret that neither gitleaks nor Hermes's redaction recognises can be sent with
   the file it is in.
 - **git** contacts the address of a repository you listed.
-- **Kata**, only if you set both its address and token: the findings file of a listed
-  repository or of one in your connected accounts, which holds no source code and no secret, the
-  advice a model wrote, and one fixed word when an audit it asked for failed. HTTPS only, except `localhost`.
-  Without them the plugin talks to no server of ours or anyone's besides the ones above.
+- **Kata**, when you run `hermes tokdio connect` or set both its address and token: at connect it
+  sends the name of this computer and the long secret of the connection, and receives the token once
+  approved. After that it sends the findings file of a listed repository or of one in your connected
+  accounts, which holds no source code and no secret, the advice a model wrote, and one fixed word
+  when an audit it asked for failed. HTTPS only, except `localhost`. Without an address and token
+  the plugin talks to no server of ours or anyone's besides the ones above.
 - A found secret's value is never written, shown, logged or sent.
 - No telemetry.
 
@@ -221,11 +223,48 @@ the workflows, and the pull request's own text, with the same blanking.
 
 ## Optional: a Kata server
 
-With `kata_url`, `kata_token` and, for a private certificate authority, `ca_file` set,
-`hermes tokdio tick` does one round: prints the server's notices and runs one audit it asks
-for, or else gives the advice it asks for, with your model. An audit of a named commit, to prove
-a fix, uses no model. A look at a repository, asked for with a button in Kata, uses your model. Run it from a scheduled Hermes job without
-a model, which this command sets up once:
+### Connect this Hermes
+
+Run this in Hermes on the computer that will audit:
+
+```sh
+hermes tokdio connect                # names it "hermes", and uses https://kata.tokdio.com
+hermes tokdio connect --name laptop  # another name; --kata http://127.0.0.1:8080 for a local Kata
+```
+
+It asks Kata for a connection and prints a short code, such as `BCDF-GHJK`. Open the Repositories
+page in Kata, type the code there and press Use this code. A page of its own names this computer and
+asks you to connect it. Only go on if you see that code on your own computer right now: whoever has
+this Hermes gets the names of your repositories and can send findings. Press Connect there.
+
+Hermes fetches its own token once it is approved and never shows it. It keeps the token where Hermes
+keeps secrets. When Hermes does not let a plugin write there, it writes
+`<hermes home>/plugin-data/tokdio/kata-token`, which only you can read (0600). `TOKDIO_KATA_TOKEN`
+still wins when it is set. It saves Kata's address as `kata_url`; without `--kata` it uses the
+address already set, or `https://kata.tokdio.com`. Only https is allowed, except on this computer.
+
+Then it does what is left, each after a yes in the terminal:
+
+1. It asks which GitHub accounts Kata may name. Kata never fills this in, because Hermes does not
+   trust what Kata says. The accepted names are letters, digits and hyphens, such as `me`; the
+   accounts setting is `connected_accounts`.
+2. It adds the job that calls Kata every two minutes, without a model. If it cannot, it prints the
+   one command to do it yourself: `hermes tokdio schedule`.
+3. It says which scanners are missing and installs nothing.
+4. It makes one call so Kata's page shows Connected.
+
+Any member of the organization can disconnect a Hermes on the Repositories page. Its next call is
+refused, and what it had taken goes back to waiting. The name of a disconnected Hermes can be used
+again. An older plugin with a token from `kata agent add` keeps working.
+
+### A round with Kata
+
+With `kata_url`, `kata_token` and, for a private certificate authority, `ca_file` set (by
+`hermes tokdio connect` or by hand), `hermes tokdio tick` does one round: prints the server's
+notices and runs one audit it asks for, or else gives the advice it asks for, with your model. An
+audit of a named commit, to prove a fix, uses no model. A look at a repository, asked for with a
+button in Kata, uses your model. Run it from a scheduled Hermes job without a model, which this
+command sets up once:
 
 ```sh
 hermes tokdio schedule                      # a round every 2 minutes; notices stay on this computer

@@ -4,7 +4,7 @@ import json
 from collections import Counter
 from pathlib import Path
 
-from . import audit, customer_reports, schedule, settings, source, tick
+from . import audit, connect, customer_reports, schedule, settings, source, tick
 from .kata import Kata, KataFailed
 from .process import AuditFailed, Deadline
 from .reading import ReadingFailed
@@ -155,6 +155,21 @@ def schedule_command(services, say, minutes, deliver):
         say(f"tokdio: no job was set up. {failure}")
         return 1
     return 0
+
+
+def connect_command(services, say, kata_url, name, ui=None):
+    """The exit code of `hermes tokdio connect`."""
+    def ask(prompt, default=""):
+        return None if ui is None else ui.ask(prompt, default=default)
+
+    def confirm(prompt, default=False):
+        return False if ui is None else ui.confirm(prompt, default=default)
+
+    try:
+        return connect.connect(services, say, kata_url=kata_url, name=name, ask=ask, confirm=confirm)
+    except (AuditFailed, settings.BadSettings, KataFailed, OSError) as failure:
+        say(f"tokdio: not connected. {failure}")
+        return 1
 
 
 def _in_words(told):

@@ -63,6 +63,17 @@ def report_command(ctx: CliContext, args):
     return CliResult(status=commands.report_command(ctx.services, ctx.echo, args["repository"], message))
 
 
+@plugin.cli_command(
+    "tokdio connect", "Connect this Hermes to Kata with a short code",
+    arguments=(
+        CliArgument("--kata", help="Kata address. Without it, the one already set, or https://kata.tokdio.com", default=""),
+        CliArgument("--name", help="Name of this computer, hermes by default", default=""),
+    ),
+)
+def connect_command(ctx: CliContext, args):
+    return CliResult(status=commands.connect_command(ctx.services, ctx.echo, args["kata"], args["name"], ui=ctx.ui))
+
+
 @plugin.cli_command("tokdio tick", "One round with Kata, for a scheduled job")
 def tick_command(ctx: CliContext, args):
     return CliResult(status=commands.tick_command(ctx.services, ctx.echo))

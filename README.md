@@ -61,7 +61,7 @@ Ubuntu, Debian and the optional scanners: [in the guide](GUIDE.md#install). Ther
 **2. Audit your app.** It needs Python 3.11 or newer:
 
 ```sh
-git clone --branch v0.6.2 --depth 1 https://github.com/tokdio/hermes-plugin ~/.tokdio/plugin
+git clone --branch v0.7.0 --depth 1 https://github.com/tokdio/hermes-plugin ~/.tokdio/plugin
 python3 -I ~/.tokdio/plugin audit ~/code/my-app
 ```
 
@@ -96,7 +96,7 @@ I may not know the terminal. Say in plain words what you are about to do, and as
 1. My app is in the folder we are in. If it does not look like an app, ask me where it is.
 2. See what is missing: git, gitleaks 8.19 or newer, trivy, Python 3.11 or newer, and on Linux bubblewrap (its command is bwrap). Four more are optional, so offer one only if my app has something for it: zizmor for GitHub workflows, bandit for Python code, oxlint for JavaScript or TypeScript tests, jscpd for code copied in many places. Tell me what each is for, ask me, then install only what is missing: with Homebrew if I have it, otherwise gitleaks and trivy from their official releases with the checksum checked, zizmor and bandit with pipx or uv, oxlint and jscpd with npm, and the rest from my system's own packages. Do not build anything from source. Never pipe a download into a shell. If a step needs my password, give me the command to run myself and wait.
 3. Get the audit, outside my app:
-   git clone --branch v0.6.2 --depth 1 https://github.com/tokdio/hermes-plugin ~/.tokdio/plugin
+   git clone --branch v0.7.0 --depth 1 https://github.com/tokdio/hermes-plugin ~/.tokdio/plugin
    Read its GUIDE.md and process.py, and tell me in two or three sentences what it will do on my computer.
 4. Run it. It uses scanners only, starts nothing of my app and sends nothing to Tokdio:
    python3 -I ~/.tokdio/plugin audit "<my app's folder>"
@@ -127,6 +127,15 @@ A report without findings does not mean that the code is safe: [what it does not
 The audit is free and works alone. [Kata](https://www.tokdio.com/kata/) is what comes after it: press Fix, a factory
 writes the pull request, you merge it, and a new scan says "Verified" only when the problem is gone.
 Kata is not open to everybody yet. The page has a waiting list.
+
+To connect this computer to Kata, run this with Hermes:
+
+```sh
+hermes tokdio connect
+```
+
+It shows a short code. Type it on the Repositories page in Kata and press Use this code, then
+Connect. Hermes fetches its own token and never shows it. [The steps](GUIDE.md#connect-this-hermes).
 
 ## Found a mistake?
 

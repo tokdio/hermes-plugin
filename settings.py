@@ -3,14 +3,64 @@
 import os
 import re
 from dataclasses import dataclass
+from pathlib import Path
 
 TOKEN_VARIABLE = "TOKDIO_KATA_TOKEN"
+TOKEN_FILE = "kata-token"
 GITHUB = "https://github.com"
 FORGEJO_TOKEN_VARIABLE = "TOKDIO_FORGEJO_TOKEN"
 
 
 class BadSettings(Exception):
     pass
+
+
+def token_of(services):
+    """TOKDIO_KATA_TOKEN wins; a file the plugin itself wrote is the fallback."""
+    stored = os.environ.get(TOKEN_VARIABLE) or ""
+    if not stored:
+        try:
+            stored = services.secrets.get(TOKEN_VARIABLE) or ""
+        except (AttributeError, ValueError):
+            stored = ""
+    if stored:
+        return str(stored)
+    try:
+        path = Path(services.data_dir) / TOKEN_FILE
+        if path.is_file():
+            return path.read_text().strip()
+    except (AttributeError, OSError):
+        pass
+    return ""
+
+
+def keep_token(services, token):
+    """Keep the token in Hermes's secrets when it may, else in a 0600 file of ours. Never returns or shows it."""
+    try:
+        services.secrets.set(TOKEN_VARIABLE, token)
+    except (AttributeError, OSError, TypeError, ValueError):
+        folder = Path(services.data_dir)
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        target = folder / TOKEN_FILE
+        temporary = folder / (TOKEN_FILE + ".new")
+        descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        try:
+            with os.fdopen(descriptor, "w") as written:
+                written.write(token)
+            os.replace(temporary, target)
+            target.chmod(0o600)
+        except Exception:
+            try:
+                temporary.unlink()
+            except OSError:
+                pass
+            raise
+        return str(target)
+    try:
+        (Path(services.data_dir) / TOKEN_FILE).unlink(missing_ok=True)
+    except (AttributeError, OSError):
+        pass
+    return "Hermes's secrets"
 
 
 @dataclass
@@ -66,7 +116,7 @@ def load(services):
     return Settings(
         repositories=repositories,
         kata_url=text("kata_url"),
-        kata_token=services.secrets.get(TOKEN_VARIABLE) or "",
+        kata_token=token_of(services),
         ca_file=os.path.expanduser(text("ca_file")),
         forgejo_url=text("forgejo_url").rstrip("/"),
         forgejo_token=services.secrets.get(FORGEJO_TOKEN_VARIABLE) or "",

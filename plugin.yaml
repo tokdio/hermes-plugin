@@ -1,5 +1,5 @@
 name: tokdio
-version: 0.6.2
+version: 0.7.0
 manifest_version: 2
 description: "Security audit of your own repository: vulnerable packages, leaked keys, unsafe server settings and workflows, missing checks, open data, copied code and a model's reading, in one report on your disk."
 license: Apache-2.0
@@ -31,12 +31,12 @@ config_schema:
     type: str
     default: ""
     label: Kata address
-    description: Optional. HTTPS address of your own Kata server. Empty means nothing is sent to Kata.
+    description: Optional. HTTPS address of your own Kata server. "hermes tokdio connect" sets it. Empty means nothing is sent to Kata.
   kata_token:
     type: secret
     env: TOKDIO_KATA_TOKEN
     label: Kata agent token
-    description: Optional. The token printed by "kata agent add" on your server.
+    description: Optional. Made by "hermes tokdio connect", or printed by "kata agent add" on your server. TOKDIO_KATA_TOKEN still wins.
   ca_file:
     type: str
     default: ""

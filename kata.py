@@ -8,10 +8,16 @@ import urllib.request
 
 TIME_LIMIT_SECONDS = 60
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
+BEGIN_PATH = "/api/v1/hermes/requests"
+TOKEN_PATH = "/api/v1/hermes/token"
 
 
 class KataFailed(Exception):
     pass
+
+
+class KataPending(KataFailed):
+    """The person has not pressed Connect in Kata yet."""
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -106,3 +112,77 @@ class Kata:
 
     def take_notice(self, notice_id):
         self._call(f"/api/v1/notices/{int(notice_id)}/taken", b"")
+
+
+def _call_without_token(url, path, body, ca_file):
+    """A call before any token exists. It sends only what is in body, and never follows a redirect."""
+    opener = checked_opener(url, ca_file, "Kata")
+    request = urllib.request.Request(
+        url.rstrip("/") + path, data=json.dumps(body).encode(), method="POST",
+        headers={"Content-Type": "application/json"},
+    )
+    try:
+        with opener.open(request, timeout=TIME_LIMIT_SECONDS) as response:
+            return response.status, response.read()
+    except urllib.error.HTTPError as error:
+        try:
+            content = error.read()
+        except OSError:
+            content = b""
+        finally:
+            error.close()
+        return error.code, content
+    except (urllib.error.URLError, OSError) as error:
+        reason = getattr(error, "reason", error)
+        raise KataFailed(f"Kata could not be reached: {reason}") from None
+
+
+def _answer(content):
+    try:
+        answer = json.loads(content)
+    except (ValueError, TypeError):
+        return {}
+    return answer if isinstance(answer, dict) else {}
+
+
+def begin_connection(url, name, ca_file=""):
+    """Start a connection and return only the fields Hermes needs. Anything else Kata sends stays out."""
+    status, content = _call_without_token(url, BEGIN_PATH, {"name": name}, ca_file)
+    if status != 200:
+        if status == 422:
+            raise KataFailed("Kata did not accept the name of this computer")
+        if status == 429:
+            raise KataFailed("Kata refused for now: too many requests; try again later")
+        raise KataFailed(f"Kata answered {status} to the start of a connection")
+    answer = _answer(content)
+    try:
+        start = {
+            "secret": str(answer["secret"]), "code": str(answer["code"]),
+            "expires_in": int(answer["expires_in"]), "interval": int(answer["interval"]),
+        }
+    except (KeyError, TypeError, ValueError):
+        raise KataFailed("Kata's answer to the start of a connection cannot be read") from None
+    if not start["secret"] or not start["code"]:
+        raise KataFailed("Kata's answer to the start of a connection cannot be read")
+    return start
+
+
+def fetch_connection_token(url, secret, ca_file=""):
+    """The token once a person approved; KataPending while waiting; KataRefused when it cannot work."""
+    status, content = _call_without_token(url, TOKEN_PATH, {"secret": secret}, ca_file)
+    answer = _answer(content)
+    if status == 200:
+        token = answer.get("token")
+        if not isinstance(token, str) or not token:
+            raise KataFailed("Kata's token answer cannot be read")
+        return token
+    error = str(answer.get("error") or "")
+    if status == 400 and error == "authorization_pending":
+        raise KataPending("Kata waits for a person to press Connect")
+    if status == 400 and error == "invalid_grant":
+        raise KataRefused("Kata did not take the code: it may have expired or been used")
+    if status == 409 and error == "name_in_use":
+        raise KataRefused("Kata already has a Hermes with that name; disconnect it or connect with --name")
+    if status == 429:  # Others on the same network ask too. The code goes on until it is too old.
+        raise KataPending("Kata asks to wait: too many requests from this network")
+    raise KataFailed(f"Kata answered {status} to the request for a token")
