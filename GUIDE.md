@@ -148,7 +148,7 @@ The same audit runs from a terminal, or from a coding agent such as Claude Code.
 3.11 or newer and the scanners above, and uses scanners only:
 
 ```sh
-git clone --branch v0.6.0 --depth 1 https://github.com/tokdio/hermes-plugin ~/.tokdio/plugin
+git clone --branch v0.6.1 --depth 1 https://github.com/tokdio/hermes-plugin ~/.tokdio/plugin
 python3 -I ~/.tokdio/plugin audit ~/code/my-app
 ```
 
@@ -265,9 +265,10 @@ such tool, because a stranger wrote the message. Kata makes an issue from it onl
 
 With `policy_repository` set, the tick also reads `autonomy.toml` (the factory's policy) from
 your Forgejo and sends Kata the level of each `github:` repository named there, and the default.
-No other repository's name leaves your machine. A level a person asks for in Kata becomes a pull
-request from `policy_copy` that changes only `ceiling` and `start` of that repository and keeps
-every comment. You merge it on Forgejo, or nothing changes. L3 is refused for GitHub.
+No other repository's name leaves your machine. A level a person asks for in Kata force-pushes a
+branch to `policy_copy` and opens or updates a pull request there that changes only `ceiling` and
+`start` of that repository and keeps every comment. You merge it on Forgejo, or nothing changes.
+L3 is refused for GitHub.
 
 Set `forgejo_url`, `policy_repository`, `policy_copy` and the token of a user that may only read
 the policy repository and write to its own copy. Make the copy once, by hand.

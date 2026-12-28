@@ -1,5 +1,5 @@
 name: tokdio
-version: 0.6.0
+version: 0.6.1
 manifest_version: 2
 description: "Security audit of your own repository: vulnerable packages, leaked keys, unsafe server settings and workflows, missing checks, open data, copied code and a model's reading, in one report on your disk."
 license: Apache-2.0
@@ -31,7 +31,7 @@ config_schema:
     type: str
     default: ""
     label: Kata address
-    description: Optional. HTTPS address of your own Kata server. Empty means nothing is sent anywhere.
+    description: Optional. HTTPS address of your own Kata server. Empty means nothing is sent to Kata.
   kata_token:
     type: secret
     env: TOKDIO_KATA_TOKEN
@@ -51,7 +51,7 @@ config_schema:
     type: str
     default: ""
     label: Your bot's copy of the policy repository
-    description: 'owner/name of a fork the token may write to. A level asked for in Kata is pushed there and opened as a pull request, which you merge yourself. Somebody who took over Kata could make it open such a pull request, never change a level.'
+    description: 'owner/name of a fork the token may write to. A level asked for in Kata force-pushes a branch there and opens or updates a pull request, which you merge yourself. Somebody who took over Kata could make it force-push such a branch and open or update such a pull request, never change a level.'
   forgejo_url:
     type: str
     default: ""

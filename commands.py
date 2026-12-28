@@ -30,20 +30,25 @@ def run_audit(services, target, no_model):
             code, services.data_dir, deadline, llm=None if no_model else services.llm, scrub=services.redaction.redact,
             ask_registries=configured.ask_public_registries,
         )
-    return result, _send(configured, result, listed)
+    return result, _send(configured, result, listed, no_model)
 
 
-def _send(configured, result, listed):
+def _send(configured, result, listed, no_model):
+    """What happened with Kata, and whether anything of this run went elsewhere."""
+    if not configured.kata_is_set and no_model and not configured.ask_public_registries:
+        return "Nothing was sent anywhere: no Kata server is set, and no model or package registry was asked."
+    model_note = " Your model provider got the findings and the source files it read." if not no_model else ""
     if not configured.kata_is_set:
-        return "Nothing was sent anywhere: no Kata server is set."
+        registries = " Package names went to the public registries." if configured.ask_public_registries else ""
+        return f"Not sent to Kata: no Kata server is set.{model_note}{registries}"
     if not listed:
-        return "Not sent to Kata: only listed repositories are."
+        return f"Not sent to Kata: only listed repositories are.{model_note}"
     try:
         Kata(configured.kata_url, configured.kata_token, configured.ca_file).send_audit(
             result.findings_file.read_bytes()
         )
     except KataFailed as failure:
-        return f"NOT sent to Kata: {failure}"
+        return f"NOT sent to Kata: {failure}{model_note}"
     return "Sent to Kata."
 
 
@@ -111,15 +116,22 @@ def report_command(services, say, repository, message):
                 services.llm, code, message, deadline, services.redaction.redact
             )
         if question:
-            say(f"Too little to start with. Nothing was sent. You could ask the customer:\n\n{question}")
+            say(
+                f"Not sent to Kata: the message says too little to start with. "
+                f"Your model provider got the scrubbed message and the code it read. "
+                f"You could ask the customer:\n\n{question}"
+            )
             return 0
         Kata(configured.kata_url, configured.kata_token, configured.ca_file).send_customer_report(
             customer_reports.as_sent(repository, written)
         )
     except (AuditFailed, ReadingFailed, KataFailed, settings.BadSettings) as failure:
-        say(f"tokdio: nothing was sent to Kata. {failure}")
+        say(f"tokdio: not sent to Kata. {failure}")
         return 1
-    say(f"{written['title']}\n\n{written['brief']}\n\nSent to Kata. Read it there and decide. The message itself stayed here.")
+    say(
+        f"{written['title']}\n\n{written['brief']}\n\nSent to Kata. Read it there and decide. "
+        "The message itself stayed here; your model provider got the scrubbed text."
+    )
     return 0
 
 

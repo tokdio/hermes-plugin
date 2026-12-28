@@ -1,7 +1,7 @@
 """A customer's message becomes a brief that a person can approve, or a question to send back.
 
-The message stays here. The model gets it without addresses and phone numbers, beside the code, and has no tools.
-What it wrote is cleaned again before it goes to Kata."""
+The message itself stays here. The model gets it scrubbed of addresses and phone numbers, beside the code, and has
+no tools. What it wrote is cleaned again before it goes to Kata."""
 
 import json
 import re
