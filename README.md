@@ -22,7 +22,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/report.png" alt="Three findings of a sample app: text from outside can run as a command in the build, a system command is run through a shell, a container may run as root. Each says what to do." width="700">
+  <img src="assets/report.png" alt="The report of a sample app: eight findings, the worst first, each with what to do, and beside them the list of what did not run." width="700">
 </p>
 
 <p align="center"><sub>From a real audit of a sample app we made with three mistakes in it.</sub></p>
@@ -33,10 +33,17 @@
 |---|---|
 | Is a key in my code, or still in its history? | [gitleaks](https://github.com/gitleaks/gitleaks) |
 | Do my packages have known holes? | [Trivy](https://trivy.dev) |
-| Can strangers see my customers' data? | Supabase and Firebase rules, secrets that reach the browser |
+| Can strangers see or change my customers' data? | Supabase and Firebase rules, secrets that reach the browser |
+| Are my users' passwords kept readable? | Our own reading |
+| Does my site hand out its own source code? | The settings of Next.js |
+| Does a package forbid me to keep my code closed? | The licences Trivy reads |
 | Can a stranger say that somebody paid? | Stripe's messages that nobody checks |
+| Can customers set their own price, or pay and get nothing? | Your model reads the code and asks you |
+| Can I leave Lovable or Base44, and delete a person who asks? | Our own reading |
 | Are my server settings and GitHub workflows safe? | Trivy and [zizmor](https://docs.zizmor.sh) |
 | Does my Python code do something risky? | [bandit](https://bandit.readthedocs.io) |
+| Is what my app stands on getting too old? | Versions in your files, and the dates of [endoflife.date](https://endoflife.date) |
+| Do my tests check anything? | Our own reading, and [oxlint](https://oxc.rs) for JavaScript |
 | Would I know if it broke, and can AI keep working on it? | Checks, error alerts, backups, copied code |
 
 It never runs your code, never writes down a key it found, and says in every report what it did **not** check.
@@ -54,7 +61,7 @@ Ubuntu, Debian and the optional scanners: [in the guide](GUIDE.md#install). Ther
 **2. Audit your app.** It needs Python 3.11 or newer:
 
 ```sh
-git clone --branch v0.5.0 --depth 1 https://github.com/tokdio/hermes-plugin ~/.tokdio/plugin
+git clone --branch v0.6.0 --depth 1 https://github.com/tokdio/hermes-plugin ~/.tokdio/plugin
 python3 -I ~/.tokdio/plugin audit ~/code/my-app
 ```
 
@@ -87,9 +94,9 @@ Set up Kata's audit on this computer and check my app with it. It looks for leak
 I may not know the terminal. Say in plain words what you are about to do, and ask me before you install anything.
 
 1. My app is in the folder we are in. If it does not look like an app, ask me where it is.
-2. See what is missing: git, gitleaks 8.19 or newer, trivy, Python 3.11 or newer, and on Linux bubblewrap (its command is bwrap). Three more are optional, so offer one only if my app has something for it: zizmor for GitHub workflows, bandit for Python code, jscpd for code copied in many places. Tell me what each is for, ask me, then install only what is missing: with Homebrew if I have it, otherwise gitleaks and trivy from their official releases with the checksum checked, zizmor and bandit with pipx or uv, jscpd with npm, and the rest from my system's own packages. Do not build anything from source. Never pipe a download into a shell. If a step needs my password, give me the command to run myself and wait.
+2. See what is missing: git, gitleaks 8.19 or newer, trivy, Python 3.11 or newer, and on Linux bubblewrap (its command is bwrap). Four more are optional, so offer one only if my app has something for it: zizmor for GitHub workflows, bandit for Python code, oxlint for JavaScript or TypeScript tests, jscpd for code copied in many places. Tell me what each is for, ask me, then install only what is missing: with Homebrew if I have it, otherwise gitleaks and trivy from their official releases with the checksum checked, zizmor and bandit with pipx or uv, oxlint and jscpd with npm, and the rest from my system's own packages. Do not build anything from source. Never pipe a download into a shell. If a step needs my password, give me the command to run myself and wait.
 3. Get the audit, outside my app:
-   git clone --branch v0.5.0 --depth 1 https://github.com/tokdio/hermes-plugin ~/.tokdio/plugin
+   git clone --branch v0.6.0 --depth 1 https://github.com/tokdio/hermes-plugin ~/.tokdio/plugin
    Read its GUIDE.md and process.py, and tell me in two or three sentences what it will do on my computer.
 4. Run it. It uses scanners only, starts nothing of my app and sends nothing to Tokdio:
    python3 -I ~/.tokdio/plugin audit "<my app's folder>"
@@ -125,3 +132,5 @@ Kata is not open to everybody yet. The page has a waiting list.
 
 Apache-2.0. Known holes come from Trivy's database, which uses, among others, the
 [GitHub Advisory Database](https://github.com/advisories) (CC BY 4.0).
+
+The fonts in `look/`, Instrument Serif and Instrument Sans, are under the SIL Open Font License; the licence files are beside them.

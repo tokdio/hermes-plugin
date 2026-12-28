@@ -45,3 +45,14 @@ def report_command(ctx: CliContext, args):
 @plugin.cli_command("tokdio tick", "One round with Kata, for a scheduled job")
 def tick_command(ctx: CliContext, args):
     return CliResult(status=commands.tick_command(ctx.services, ctx.echo))
+
+
+@plugin.cli_command(
+    "tokdio schedule", "Let Hermes do a round with Kata every few minutes",
+    arguments=(
+        CliArgument("--minutes", help="Minutes between two rounds, 1 to 60", kind=int, default=2),
+        CliArgument("--deliver", help="Where notices go, such as telegram. Without it they stay on this computer", default="local"),
+    ),
+)
+def schedule_command(ctx: CliContext, args):
+    return CliResult(status=commands.schedule_command(ctx.services, ctx.echo, args["minutes"], args["deliver"]))

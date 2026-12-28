@@ -1,6 +1,7 @@
 """One audit: scan, group, read, check our own output, and only then deliver."""
 
 import datetime
+import functools
 import json
 import os
 import re
@@ -12,8 +13,11 @@ from pathlib import Path
 from . import (
     change_checks,
     data_rules,
+    licences,
     lockfiles,
     named_settings,
+    old_versions,
+    passwords,
     payments,
     public_packages,
     python_code,
@@ -23,8 +27,10 @@ from . import (
     running,
     scanners,
     server_settings,
+    source_maps,
     upkeep,
     workflow_safety,
+    written_tests,
 )
 from .checked import (
     MOST_TOLD,
@@ -81,6 +87,11 @@ def run(code, data_folder, deadline, *, llm=None, job_id=None, scrub=None, ask_r
         "server-settings": checked(server_settings.look, code, deadline),
         "workflow-safety": checked(workflow_safety.look, code, deadline),
         "python-code": checked(python_code.look, code, deadline),
+        "written-tests": checked(written_tests.look, code, deadline),
+        "passwords": checked(passwords.look, code, deadline),
+        "source-maps": checked(source_maps.look, code, deadline),
+        "licences": checked(functools.partial(licences.look, trivy_report), code, deadline),
+        "versions": checked(functools.partial(old_versions.look, trivy_report=trivy_report), code, deadline),
     }
     if ask_registries:
         steps["registries"] = checked(public_packages.look, code, deadline)
@@ -108,6 +119,7 @@ def run(code, data_folder, deadline, *, llm=None, job_id=None, scrub=None, ask_r
             {"check": check, "read": _within_limit(paths)}
             for step in steps.values() for check, paths in step.read.items()
         ],
+        "pins": [pin for step in steps.values() for pin in step.pins],
         "skipped": {
             "links": code.links,
             "submodules": code.submodules,

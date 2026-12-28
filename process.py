@@ -45,10 +45,11 @@ def bare_environment(**extra):
     return {**kept, **extra}
 
 
-def run(name, command, *, deadline, time_limit, cwd=None, env=None, silent_when_well=False):
+def run(name, command, *, deadline, time_limit, cwd=None, env=None, silent_when_well=False, ends_well=(0,)):
     """Return the standard output. The error output of a scanner may quote the code, so it
     is never passed on; only programs that quote none (git) set it in their message.
-    `silent_when_well` is for a program that reports a failure there and still ends well."""
+    `silent_when_well` is for a program that reports a failure there and still ends well.
+    `ends_well` are the exit codes that come with a whole output."""
     seconds = deadline.limit(time_limit)
     try:
         finished = subprocess.run(
@@ -59,7 +60,7 @@ def run(name, command, *, deadline, time_limit, cwd=None, env=None, silent_when_
         raise AuditFailed(f"{name} did not finish within {int(seconds)} seconds", TOOK_TOO_LONG) from None
     except OSError as error:
         raise AuditFailed(f"{name} could not be started: {error.strerror}") from None
-    if finished.returncode != 0:
+    if finished.returncode not in ends_well:
         raise ProgramFailed(name, finished.returncode, finished.stderr.decode("utf-8", "replace"))
     if silent_when_well and finished.stderr.strip():
         raise AuditFailed(f"{name} reported an error and may not have read everything")

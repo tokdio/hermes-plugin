@@ -25,6 +25,7 @@ INSTALL_HINTS = {
     "jscpd": "brew install jscpd (https://jscpd.dev)",
     "zizmor": "brew install zizmor (https://docs.zizmor.sh)",
     "bandit": "brew install bandit (https://bandit.readthedocs.io)",
+    "oxlint": "brew install oxlint (https://oxc.rs)",
 }
 NO_NETWORK_PROFILE = "(version 1)(allow default)(deny network*)"
 # Kata lends an audit out for 30 minutes; a long history must not use them up.
@@ -35,6 +36,41 @@ TOO_OLD_GITLEAKS = (
     "Take it from https://github.com/gitleaks/gitleaks/releases"
 )
 GITLEAKS_SETTINGS = "[extend]\nuseDefault = true\n"
+# What gitleaks' own rules miss in the files that AI coding tools write: for each rule the form, how random
+# the key has to look, and the values that only stand for a key.
+_WRITTEN_BY_AI_TOOLS = r"(?:^|/)(?:\.mcp\.json$|\.aider|\.(?:claude|cursor|vscode|codex|gemini|windsurf|roo|specstory)/)"
+_ONLY_NAMES_A_KEY = r"(?i)your|placeholder|example|dummy|fake|redacted|change[-_]?me|1234567890|x{4}|\.{3}|^(?:test[-_]|process\.|import\.|os\.)"
+_ONLY_NAMES_A_PASSWORD = r"(?i)^[$%*]|^(?:(?:my|the|db|database|user)[-_]?)*(?:password|passwd|secret|postgres)$"
+_NO_DIGIT_OR_A_FILE = r"^[^0-9]+$|^[~.]{0,2}/|\.(?:pem|key|json|txt|pub|crt)$"
+_ON_THIS_MACHINE = r"@(?:127\.|0\.0\.0\.0|host\.docker\.internal)"
+AI_TOOL_RULES = {
+    "password-in-an-address": (
+        r"(?i)\b(?:postgres(?:ql)?|mysql|mariadb|mongodb|rediss?|amqps?|mssql|sqlserver)(?:\+\w+)?://"
+        r"""[^\s:/@"'<>\\]*:([^\s:/@"'`<>\[\]{}\\]{6,})@[\w-]+(?:\.[\w-]+)+""", 2.5, _ONLY_NAMES_A_PASSWORD,
+    ),
+    "key-in-a-header": (
+        r"""(?i)\bauthorization[\\"'\s]{0,6}[:=][\\"'\s]{0,6}(?:bearer|basic|token)\s+([\w=~.+/-]{16,})""",
+        3, _NO_DIGIT_OR_A_FILE,
+    ),
+    "key-as-an-argument": (
+        r"(?i)--(?:[\w-]*(?:token|secret|password|(?:api|access|secret|service|auth|private|admin)-?key)|key)"
+        r"""(?:=|[\\"']{0,2}\s*,\s*|\s+)[\\"']{0,2}([\w=~.+/-]{16,})"""
+        r"""|\bcurl\b[^\n]*?\s(?:-u|--user)[ =]?(?:\\"|')?([\w.-]{16,}):(?:[\\"'\s)]|$)""",
+        3, _NO_DIGIT_OR_A_FILE,
+    ),
+}
+AI_TOOL_SETTINGS = GITLEAKS_SETTINGS + "".join(f"""
+[[rules]]
+id = "{name}"
+path = '''{_WRITTEN_BY_AI_TOOLS}'''
+regex = '''{form}'''
+entropy = {randomness}
+[[rules.allowlists]]
+regexes = ['''{_ONLY_NAMES_A_KEY}''', '''{only_names}''']
+[[rules.allowlists]]
+regexTarget = "match"
+regexes = ['''{_ON_THIS_MACHINE}''']
+""" for name, (form, randomness, only_names) in AI_TOOL_RULES.items())
 
 
 @dataclass
@@ -89,12 +125,13 @@ def report_of(name, output):
         raise AuditFailed(f"{name} gave output that cannot be read") from None
 
 
-def _gitleaks(mode, root, deadline, **limits):
-    """What gitleaks finds with its own rules only, and which isolation it ran in."""
+def _gitleaks(mode, root, deadline, *, rules, only=(), **limits):
+    """What gitleaks finds with these settings, or with `only` some of their rules, and which
+    isolation it ran in. The settings of the audited code never count."""
     wrapper, isolated_by = isolation()
     with tempfile.TemporaryDirectory(prefix="tokdio-gitleaks-") as scratch:
         settings = Path(scratch) / "gitleaks.toml"
-        settings.write_text(GITLEAKS_SETTINGS)
+        settings.write_text(rules)
         no_ignores = Path(scratch) / "ignore"
         no_ignores.write_text("")
         # Not redacted, so that the values can be blanked wherever they turn up. The report
@@ -103,7 +140,7 @@ def _gitleaks(mode, root, deadline, **limits):
             *wrapper, "gitleaks", mode, str(root), "--ignore-gitleaks-allow",
             "--config", str(settings), "--gitleaks-ignore-path", str(no_ignores),
             "--exit-code", "0", "--report-format", "json", "--report-path", "-",
-            "--no-banner", "--log-level", "error",
+            "--no-banner", "--log-level", "error", *(f"--enable-rule={name}" for name in only),
         ]
         try:
             output = run("gitleaks", command, deadline=deadline, cwd=scratch, **limits)
@@ -119,8 +156,26 @@ def scan_secrets(folder, deadline):
     require_tools("gitleaks")
     version = version_of("gitleaks", ["version"], deadline)
     root = Path(folder).resolve()
-    entries, isolated_by = _gitleaks("dir", root, deadline, time_limit=SCAN_TIME_LIMIT_SECONDS)
-    hits = [
+    own, ours, isolated_by = _gitleaks_and_our_rules("dir", root, deadline, time_limit=SCAN_TIME_LIMIT_SECONDS)
+    hits = _hits_in_files(own, root)
+    for hit in _hits_in_files(ours, root):
+        if not any(hit.path == other.path and hit.value in other.value for other in hits):
+            hits.append(hit)
+    return hits, _coverage("gitleaks", version, "ran", isolated_by,
+                           note="a password told in a sentence is not found, nor whether a key still works")
+
+
+def _gitleaks_and_our_rules(mode, root, deadline, **limits):
+    """What gitleaks' own rules find, what ours find, and the isolation. Two runs: in one, gitleaks drops
+    its own guess where a rule of ours finds the same key. The guess would lose its name and its number,
+    and with them what a person decided about it."""
+    own, isolated_by = _gitleaks(mode, root, deadline, rules=GITLEAKS_SETTINGS, **limits)
+    ours, _ = _gitleaks(mode, root, deadline, rules=AI_TOOL_SETTINGS, only=AI_TOOL_RULES, **limits)
+    return own, ours, isolated_by
+
+
+def _hits_in_files(entries, root):
+    return [
         SecretHit(
             rule=entry["RuleID"],
             path=Path(entry["File"]).relative_to(root).as_posix(),
@@ -130,7 +185,6 @@ def scan_secrets(folder, deadline):
         )
         for entry in entries
     ]
-    return hits, _coverage("gitleaks", version, "ran", isolated_by)
 
 
 def scan_history(history, deadline):
@@ -139,7 +193,7 @@ def scan_history(history, deadline):
     only in its error output."""
     version = version_of("gitleaks", ["version"], deadline)
     git_without_settings = bare_environment(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
-    entries, isolated_by = _gitleaks(
+    own, ours, isolated_by = _gitleaks_and_our_rules(
         "git", history.git_folder.resolve(), deadline, time_limit=HISTORY_TIME_LIMIT_SECONDS,
         env=git_without_settings, silent_when_well=True,
     )
@@ -148,9 +202,10 @@ def scan_history(history, deadline):
             rule=entry["RuleID"], path=entry["File"], line=entry["StartLine"], end_line=entry["EndLine"],
             value=entry["Secret"], commit=entry["Commit"], date=entry["Date"],
         )
-        for entry in entries
+        for entry in own + ours
     ]
-    hits.sort(key=lambda hit: (hit.date, hit.commit, hit.path, hit.line))
+    # A key is told once, by its first hit. Ours come after gitleaks' own in a file, so that a name it gave stays.
+    hits.sort(key=lambda hit: (hit.date, hit.commit, hit.path, hit.rule in AI_TOOL_RULES, hit.line))
     if history.is_partial:
         return hits, _coverage("history", version, "failed", isolated_by,
                                note="only a part of the git history is in this folder, and only that was searched")

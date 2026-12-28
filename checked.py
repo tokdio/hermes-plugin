@@ -29,10 +29,12 @@ class Checked:
     note: str = ""
     version: str = ""
     isolation: str = "read-only"
+    data: str = ""  # the date of the data it judged by
+    pins: list = field(default_factory=list)  # which release line each file names
 
     def coverage(self, step):
         line = {
-            "step": step, "version": self.version[:100], "data": "", "result": self.result,
+            "step": step, "version": self.version[:100], "data": self.data, "result": self.result,
             "isolation": self.isolation, "note": self.note[:300],
         }
         return with_not_read(line, self.not_read)

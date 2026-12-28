@@ -4,7 +4,7 @@ import json
 from collections import Counter
 from pathlib import Path
 
-from . import audit, customer_reports, settings, source, tick
+from . import audit, customer_reports, schedule, settings, source, tick
 from .kata import Kata, KataFailed
 from .process import AuditFailed, Deadline
 from .reading import ReadingFailed
@@ -131,6 +131,19 @@ def tick_command(services, say):
         say(f"tokdio: no result, the tick failed. {failure}")
         return 1
     return tick.tick(services, say, configured)
+
+
+def schedule_command(services, say, minutes, deliver):
+    """The exit code of `hermes tokdio schedule`."""
+    try:
+        if not settings.load(services).kata_is_set:
+            raise AuditFailed("no Kata address or token is set (hermes plugins config tokdio)")
+        # Hermes keeps this plugin's own files in <its home>/plugin-data/tokdio.
+        say(schedule.set_up(services.data_dir.parent.parent, minutes, deliver, Deadline()))
+    except (AuditFailed, settings.BadSettings, OSError) as failure:
+        say(f"tokdio: no job was set up. {failure}")
+        return 1
+    return 0
 
 
 def _in_words(told):

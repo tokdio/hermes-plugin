@@ -107,6 +107,15 @@ def _is_published(value):
     return hashlib.sha256(value.encode("utf-8", "surrogateescape")).hexdigest() in PUBLISHED_FOR_DEVELOPMENT
 
 
+_WORDS_FOR = {"gcp-api-key": {
+    "why": "A key of this form is often meant to be public, as for Maps or Firebase. It is dangerous when it also opens a service that "
+           "costs money, such as Gemini.",
+    "what_to_do": "Open this key in Google's console. Limit it to the services and the addresses it is for, and see that Gemini is not "
+                  "among them. If it opens Gemini, make a new key for that, keep the new one on your server, and switch this one off. "
+                  "Then say that this is done.",
+}}
+
+
 def secret_findings(hits):
     """One finding per place; the subject counts the rule's hits in that file."""
     findings, seen = [], {}
@@ -116,7 +125,7 @@ def secret_findings(hits):
             continue
         findings.append(finding(
             "secret", "gitleaks/secret", f"{hit.rule} #{count}", hit.path, hit.line, "high",
-            f"A secret is written in this file ({hit.rule})",
+            f"A secret is written in this file ({hit.rule})", **_WORDS_FOR.get(hit.rule, {}),
         ))
     return findings
 

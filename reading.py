@@ -15,6 +15,10 @@ MOST_CALLS = 6
 MOST_BYTES_PER_FILE = 40_000
 MOST_BYTES_IN_ALL = 400_000
 MOST_LISTED_FILES = 3_000
+QUOTE_REACH_IN_LINES = 3
+SHORTEST_QUOTE_IN_LETTERS = 8
+GIVEN_LINE = re.compile(r"^(\d+)\| ?(.*)$", re.MULTILINE)
+COPIED_LINE_NUMBER = re.compile(r"^\s*\d+\| ?", re.MULTILINE)
 NEVER_SENT = re.compile(r"(^\.env)|(\.(pem|key)$)|(^id_)", re.IGNORECASE)
 CHECKLIST = Path(__file__).with_name("checklist.md")
 CHECKLIST_ITEMS = re.findall(r"^- `([a-z-]+)`", CHECKLIST.read_text(), re.MULTILINE)
@@ -38,9 +42,10 @@ REPLY = {
         }},
         "code_findings": {"type": "array", "items": {
             "type": "object", "additionalProperties": False,
-            "required": ["check", "path", "line", "severity", "title", "why"],
+            "required": ["check", "path", "line", "quote", "severity", "title", "why"],
             "properties": {
                 "check": {"type": "string"}, "path": {"type": "string"}, "line": {"type": "integer"},
+                "quote": {"type": "string"},
                 "severity": {"type": "string"}, "title": {"type": "string"}, "why": {"type": "string"},
             },
         }},
@@ -48,7 +53,7 @@ REPLY = {
 }
 
 # What only the owner can answer comes as a question; what is an opinion never looks urgent.
-QUESTIONS = {"open-route", "paid-twice", "no-limit"}
+QUESTIONS = {"open-route", "paid-twice", "paid-got-nothing", "own-price", "paid-part-open", "no-limit"}
 ADVICE = {"address-in-code", "kept-on-own-disk", "other-database"}
 
 INSTRUCTIONS = """You review the security of a repository for its owner.
@@ -62,7 +67,9 @@ Answer with JSON:
   for a finding whose "why" is empty; say nothing the finding does not say), "list" ("fix-first", "hand-over" when an agent can safely fix it, or "leave"),
   "list_reason" and "order" (1 is first).
 - "code_findings": what you saw in a file you were given, each with a check from the
-  checklist, path, line, severity (critical, high, medium, low), title and why.
+  checklist, path, line, quote, severity (critical, high, medium, low), title and why.
+  "quote" is that line of the file, copied. Choose a line that names what it is about, not a
+  bare "return" or bracket.
 Plain English. Never quote a password, key or token.
 
 Checklist:
@@ -71,6 +78,28 @@ Checklist:
 
 class ReadingFailed(Exception):
     pass
+
+
+def squeezed(text):
+    return "".join(text.split())
+
+
+def quoted_line(given_lines, named_line, quote):
+    """The line near the named one on which the quote begins, or None. Spaces do not count.
+
+    `given_lines` is the file as the model was given it, {number: text}."""
+    wanted = squeezed(COPIED_LINE_NUMBER.sub("", quote))
+    if sum(letter.isalpha() for letter in wanted.replace(squeezed(redaction.BLANK), "")) < SHORTEST_QUOTE_IN_LETTERS:
+        return None
+    nearest_first = sorted(
+        (number for number in given_lines if abs(number - named_line) <= QUOTE_REACH_IN_LINES),
+        key=lambda number: abs(number - named_line),
+    )
+    for number in nearest_first:
+        from_here = "".join(squeezed(text) for later, text in given_lines.items() if later >= number)
+        if 0 <= from_here.find(wanted) < len(squeezed(given_lines[number])):
+            return number
+    return None
 
 
 class ReadableCode:
@@ -89,7 +118,7 @@ class ReadableCode:
             for path in self.folder.rglob("*")
             if path.is_file() and not NEVER_SENT.search(path.name)
         )
-        self.line_counts = {}
+        self.given_lines = {}
         self.bytes_left = MOST_BYTES_IN_ALL
 
     def listed(self):
@@ -106,8 +135,9 @@ class ReadableCode:
             f"{number}| {redaction.BLANK if number in blanked else line}"
             for number, line in enumerate(raw.decode("utf-8", "replace").splitlines(), 1)
         ]
-        self.line_counts[path] = len(lines)
-        return self.scrub(redaction.blank("\n".join(lines), self.parts))
+        given = self.scrub(redaction.blank("\n".join(lines), self.parts))
+        self.given_lines[path] = {int(number): text for number, text in GIVEN_LINE.findall(given)}
+        return given
 
     def blocks_of(self, paths):
         contents = ((path, self.content_of(path)) for path in paths)
@@ -140,9 +170,9 @@ class _Reader(ReadableCode):
             else:
                 self.dropped += 1
         for item in reply["code_findings"]:
-            path, line = item["path"], item["line"]
-            if (item["check"] not in CHECKLIST_ITEMS or item["severity"] not in SEVERITIES
-                    or path not in self.line_counts or not 1 <= line <= self.line_counts[path]
+            path = item["path"]
+            line = quoted_line(self.given_lines.get(path, {}), item["line"], item["quote"])
+            if (item["check"] not in CHECKLIST_ITEMS or item["severity"] not in SEVERITIES or line is None
                     or item["check"] in QUESTIONS and not item["title"].rstrip().endswith("?")):
                 self.dropped += 1
                 continue

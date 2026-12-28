@@ -97,7 +97,7 @@
     "coverage": {
       "type": "array",
       "minItems": 1,
-      "maxItems": 20,
+      "maxItems": 40,
       "items": {
         "type": "object",
         "required": [
@@ -126,7 +126,12 @@
               "registries",
               "server-settings",
               "workflow-safety",
-              "python-code"
+              "python-code",
+              "written-tests",
+              "passwords",
+              "source-maps",
+              "licences",
+              "versions"
             ]
           },
           "version": {
@@ -206,6 +211,35 @@
               "maxLength": 1000,
               "minLength": 1
             }
+          }
+        }
+      }
+    },
+    "pins": {
+      "type": "array",
+      "maxItems": 5000,
+      "description": "Which release line of a runtime, database, image or framework each file names, so that a changed list of dates does not pass as a fix. The line is empty when the file does not say it.",
+      "items": {
+        "type": "object",
+        "required": [
+          "name",
+          "line",
+          "path"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "minLength": 1
+          },
+          "line": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "path": {
+            "type": "string",
+            "maxLength": 1000,
+            "minLength": 1
           }
         }
       }

@@ -1,12 +1,16 @@
 """Would it run elsewhere, and would I know if it broke? What no committed file shows. Each
-answer is a person's: a service may do it without leaving a trace here, and the finding says so."""
+answer is a person's: a service may do it without leaving a trace here, and the finding says so.
+
+The three questions here are for an app known by its framework. `person_deletion` and `leaving` ask
+their own by their own signs, and all of them make one step."""
 
 import re
 
-from . import codetext
+from . import codetext, leaving, person_deletion
 from .checked import Checked
 from .data_rules import PACKAGE_LISTS
 from .findings import finding
+from .person_deletion import first_path
 
 NO_CLEAN_BUILD, NO_ERROR_ALERTS, NO_BACKUP = "running/no-clean-build", "running/no-error-alerts", "running/no-backup"
 # A package list with one of these belongs to an app that people use, not to a library or a tool.
@@ -27,24 +31,20 @@ _BUILDS = re.compile(
     r"|(^|/)\.(github/workflows|forgejo/workflows|gitea/workflows|circleci|buildkite|woodpecker)/"
 )
 # Kamal's file, or a compose file whose name says production. A plain compose file is mostly for the laptop.
-_RUNS_THE_APP = re.compile(r"(^|/)(config/deploy(\.[\w-]+)?\.yml|(docker-)?compose[\w.-]*prod[\w.-]*\.ya?ml)$")
+RUNS_THE_APP = re.compile(r"(^|/)(config/deploy(\.[\w-]+)?\.yml|(docker-)?compose[\w.-]*prod[\w.-]*\.ya?ml)$")
 _OWN_DATABASE = re.compile(r"^[ \t]*image:[ \t]*[\"']?[\w./-]*(postgres|postgis|pgvector|timescale|mysql|mariadb|mongo)", re.MULTILINE)
 _BACKUP = re.compile(r"backup|back-up|pg_dump|mysqldump|mongodump|litestream|wal-g|pgbackrest|restic|\bborg\b", re.IGNORECASE)
 _TELLS_OF_A_BACKUP = (".yml", ".yaml", ".toml", ".sh", ".md", ".rake", ".service", ".timer", ".j2", ".tf")
 _NOT_ABOUT_THIS_APP = re.compile(r"(^|/)(content|blog|posts|\.planning|\.beads|openspec)/")
 
 
-def _first(paths):
-    return min(paths, key=lambda path: (path.count("/"), path))
-
-
 def look(code, deadline):
-    lists, apps, deploy_files, own_databases, not_read = [], [], [], [], []
+    package_lists, apps, deploy_files, own_databases, not_read = {}, [], [], [], []
     has_build = has_alerts = has_backup = False
 
     def is_wanted(path):
         name = path.rsplit("/", 1)[-1]
-        return name in PACKAGE_LISTS or _BUILDS.search(path) or _RUNS_THE_APP.search(path) or (
+        return name in PACKAGE_LISTS or _BUILDS.search(path) or RUNS_THE_APP.search(path) or (
             path.endswith(_TELLS_OF_A_BACKUP) and "lock" not in name
         )
 
@@ -54,30 +54,42 @@ def look(code, deadline):
         has_build = has_build or _BUILDS.search(path) is not None
         has_backup = has_backup or _BACKUP.search(text) is not None
         if path.rsplit("/", 1)[-1] in PACKAGE_LISTS:
-            lists.append(path)
+            package_lists[path] = text
             has_alerts = has_alerts or _SENDS_ALERTS.search(text) is not None
             if _APP.search(text):
                 apps.append(path)
-        if _RUNS_THE_APP.search(path):
+        if RUNS_THE_APP.search(path):
             deploy_files.append(path)
             if _OWN_DATABASE.search(text):
                 own_databases.append(path)
-    if not apps and not own_databases:
-        return Checked(result="nothing-to-scan", note="no app that people use was recognised", not_read=not_read)
-    for _, text in codetext.written_texts(code.folder, not_read, deadline):
-        has_alerts = has_alerts or _SENDS_ALERTS.search(text) is not None
-        has_backup = has_backup or _BACKUP.search(text) is not None
+    others = [look(code, package_lists, deadline) for look in (person_deletion.look, leaving.look)]
+    not_read_by_others = [path for other in others for path in other.not_read]
+    is_app = bool(apps or own_databases)
+    if not is_app and all(other.result == "nothing-to-scan" for other in others):
+        every_unread = sorted({*not_read, *not_read_by_others})
+        return Checked(result="nothing-to-scan", note="no app that people use was recognised", not_read=every_unread)
+    if is_app:
+        for _, text in codetext.written_texts(code.folder, not_read, deadline):
+            has_alerts = has_alerts or _SENDS_ALERTS.search(text) is not None
+            has_backup = has_backup or _BACKUP.search(text) is not None
+    found, read = [], {}
     # What was not read may hold just what is missing here.
-    if not_read:
-        return Checked(note="A file could not be read, so nobody can say that something is missing", not_read=not_read)
-    found = []
-    if apps and not has_build:
-        found.append(_no_clean_build(_first(apps)))
-    if apps and not has_alerts:
-        found.append(_no_error_alerts(_first(apps)))
-    if own_databases and not has_backup:
-        found.append(_no_backup(_first(own_databases)))
-    return Checked(found, {NO_CLEAN_BUILD: lists, NO_ERROR_ALERTS: lists, NO_BACKUP: deploy_files})
+    if is_app and not not_read:
+        if apps and not has_build:
+            found.append(_no_clean_build(first_path(apps)))
+        if apps and not has_alerts:
+            found.append(_no_error_alerts(first_path(apps)))
+        if own_databases and not has_backup:
+            found.append(_no_backup(first_path(own_databases)))
+        lists = list(package_lists)
+        read = {NO_CLEAN_BUILD: lists, NO_ERROR_ALERTS: lists, NO_BACKUP: deploy_files}
+    if not not_read and not not_read_by_others:
+        for other in others:
+            found += other.findings
+            read.update(other.read)
+    every_unread = sorted({*not_read, *not_read_by_others})
+    note = "A file could not be read, so nobody can say that something is missing" if every_unread else ""
+    return Checked(found, read, every_unread, note=note)
 
 
 def _no_clean_build(path):

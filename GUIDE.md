@@ -15,26 +15,49 @@ Everything the audit does, needs, reads and sends. For the short version see the
    the network blocked by `sandbox-exec`; on Linux by `bwrap` when it is installed. The report
    says which.
 4. **Asks more questions by code**, and says for each finding what to do:
-   - Is a key still in the git history? Only keys of a known form are told.
+   - Is a key still in the git history? Only keys of a known form are told. In the files that AI coding tools write,
+     also a password in a database address, and a key in a header or an argument.
    - Does anything check a change? No check on pull requests, a check that cannot fail, a build
      told to ignore errors.
    - Can strangers see my customers' data? Supabase migrations, Firebase rules, and secrets under
-     a name the browser gets (`NEXT_PUBLIC_`, `VITE_`).
+     a name the browser gets (`NEXT_PUBLIC_`, `VITE_`). Also who can change or delete them.
+   - Are my users' passwords kept readable? Code that compares the stored one with the typed one. A field with another
+     name, such as `pwd`, is not seen.
+   - Does the build put a key into the page? A `define` in Vite's settings that copies an AI service's key into code the
+     browser gets.
+   - Does my site hand out its own source code? The source map setting of Next.js. Other build tools are not read.
    - Can AI keep working on this? Copied code, with [jscpd](https://github.com/kucherenko/jscpd),
      and very large files. The copies whose files changed most often come first.
    - Could this run anywhere but my laptop? Settings the code needs and nobody wrote down, and no
      build from a clean copy.
    - Would I know if it broke? No error alerts, and no word of a backup of your own database.
+   - Can I leave the builder that made my app? Supabase tables the app uses and no file here creates, and parts that work
+     only with Lovable or Base44. Other builders, and what is stored in their cloud, are not seen.
+   - Can I delete a person who asks for it? An app where people sign up and no code deletes one. Whether a deletion that
+     is there removes everything is not seen. This is no legal advice.
+   - May I keep my code closed? Packages whose licence may forbid it, from what Trivy reads in the lockfiles of npm and
+     Composer. Other lockfiles are named as not read. This is no legal advice.
    - Can a stranger say that somebody paid? Stripe's messages whose signature nobody checks. The check
      counts when it is in the file that takes the message, or in one that file names or is named by.
    - Are the settings of my server safe? Docker, Kubernetes and Terraform files, with Trivy.
    - Can a stranger misuse my GitHub workflows? With [zizmor](https://docs.zizmor.sh), when it is installed.
    - Does my Python code do something risky? With [bandit](https://bandit.readthedocs.io), when it is installed.
+   - Do my tests check anything? Tests that compare nothing, are switched off, or compare true with true. Python and
+     Ruby by our own reading (in Ruby not the ones that compare nothing), JavaScript and TypeScript with
+     [oxlint](https://oxc.rs), when it is installed. Tests that drive a browser are left out. No test is run.
+   - Is what my app stands on getting too old? A runtime, database, image or framework whose support ended or ends within
+     180 days, with the dates of [endoflife.date](https://endoflife.date); two files that name two versions of the same thing;
+     a deploy file that names no version. Read from Dockerfiles, compose and Kamal files, workflows, `mise.toml`,
+     `.tool-versions`, files such as `.nvmrc`, and lockfiles. Known: Node.js, Python, Ruby, Go, PHP, Java (Temurin), PostgreSQL, MySQL,
+     MariaDB, MongoDB, Redis, Valkey, nginx, Ubuntu, Debian, Alpine, Next.js, Nuxt, Angular, Django, Rails and Laravel. A package that is
+     only behind its newest version is not told.
    - Are these packages real? Only when you set `ask_public_registries` to true.
 5. **Has your Hermes model read the code** against [a short security checklist](checklist.md):
    missing authorization, untrusted input reaching a query, command, path or page, secret
    handling, CI that runs untrusted code. What only you can know comes as a question, such as
-   "Should anyone be able to see orders without signing in?" The model has no tools. It can order the
+   "Should anyone be able to see orders without signing in?" or "Should customers be able to set the price they pay?" Each
+   finding must copy the line that shows it. Code looks for that line in the file, drops the finding when it is not there, and
+   throws the copy away. The model has no tools. It can order the
    scanners' findings, explain one that has no explanation yet, and add its own, marked as its own. It cannot
    remove one, or change its title.
 6. **Writes** `findings.json` (format `findings/1`) and `report.html` to
@@ -50,18 +73,19 @@ The scanners are open tools made by others. Install the ones that are needed, an
 | [Trivy](https://trivy.dev) | Packages with known holes; unsafe Docker, Kubernetes and Terraform settings | Needed |
 | [zizmor](https://docs.zizmor.sh) | GitHub workflows a stranger can misuse | Optional |
 | [bandit](https://bandit.readthedocs.io) | Risky Python code | Optional |
+| [oxlint](https://oxc.rs) | JavaScript and TypeScript tests that check nothing | Optional |
 | [jscpd](https://jscpd.dev) | The same code copied in many places, 60 lines or more | Optional |
 | `git` | Gets a copy of your code | Needed |
 | [bubblewrap](https://github.com/containers/bubblewrap) | Cuts the scanners off from the network, on Linux | Recommended |
 
 Without an optional tool the report says that its check did not run. Tried with gitleaks 8.30.1,
-Trivy 0.77.0, zizmor 1.33.1, bandit 1.9.4 and jscpd 5.4.4. There is no version for Windows.
+Trivy 0.77.0, zizmor 1.33.1, bandit 1.9.4, oxlint 1.99.0 and jscpd 5.4.4. There is no version for Windows.
 
 **On a Mac, or on Linux with [Homebrew](https://brew.sh)**
 
 ```sh
 brew install git gitleaks trivy
-brew install zizmor bandit jscpd   # optional
+brew install zizmor bandit oxlint jscpd   # optional
 ```
 
 **On Ubuntu or Debian without Homebrew**
@@ -83,7 +107,7 @@ tar -xzf gitleaks_8.30.1_linux_*.tar.gz gitleaks && sudo install gitleaks /usr/l
 
 pipx install zizmor && pipx install bandit   # optional
 pipx ensurepath                              # then open a new terminal, or Kata cannot find those two
-sudo npm install -g jscpd                    # optional, needs Node.js; no sudo if you use nvm or mise
+sudo npm install -g jscpd oxlint             # optional, needs Node.js; no sudo if you use nvm or mise
 ```
 
 Without `bubblewrap` the scanners run with the network open, and the report says so. Ubuntu 24.04
@@ -124,7 +148,7 @@ The same audit runs from a terminal, or from a coding agent such as Claude Code.
 3.11 or newer and the scanners above, and uses scanners only:
 
 ```sh
-git clone --branch v0.5.0 --depth 1 https://github.com/tokdio/hermes-plugin ~/.tokdio/plugin
+git clone --branch v0.6.0 --depth 1 https://github.com/tokdio/hermes-plugin ~/.tokdio/plugin
 python3 -I ~/.tokdio/plugin audit ~/code/my-app
 ```
 
@@ -166,6 +190,8 @@ left on a branch would hide what that branch changed before.
 - **registry.npmjs.org, api.npmjs.org, rubygems.org and pypi.org**, only with
   `ask_public_registries`: the names of the packages your lists ask for, private ones too. Lists that
   use another registry are left out.
+- **endoflife.date**: one request for its whole list of products and dates, when a file names a version. The list is searched on
+  your machine, so nobody there learns what your app uses. Without an answer the report says "not run".
 - **registry.npmjs.org**, for advice before a merge: the names and versions of up to three
   packages that ask for the changed one, private ones too.
 - **Read:** the files of the folder or commit you name, including files git ignores in a folder
@@ -199,7 +225,16 @@ With `kata_url`, `kata_token` and, for a private certificate authority, `ca_file
 `hermes tokdio tick` does one round: prints the server's notices and runs one audit it asks
 for, or else gives the advice it asks for, with your model. An audit of a named commit, to prove
 a fix, uses no model. A look at a repository, asked for with a button in Kata, uses your model. Run it from a scheduled Hermes job without
-a model. It prints nothing when there is nothing to do.
+a model, which this command sets up once:
+
+```sh
+hermes tokdio schedule                      # a round every 2 minutes; notices stay on this computer
+hermes tokdio schedule --deliver telegram   # or where Hermes should bring them
+```
+
+It writes `scripts/tokdio-tick.sh` in Hermes's own folder and adds one job to `hermes cron list`. A job that runs that script
+already stays as it is. The script remembers where your scanners are now: when you move them, remove the job and set it up again.
+The tick prints nothing when there is nothing to do.
 
 It reads only repositories on your list, until you set `connected_accounts`:
 
@@ -253,7 +288,9 @@ the policy repository and write to its own copy. Make the copy once, by hand.
 - A file over 1 MB, in the checks of point 4. The report names it.
 - Packages in a list without exact versions, such as `package.json` without its lockfile or `flask>=2` in
   `requirements.txt`, and lists Trivy cannot read, such as `build.gradle`, `.csproj` or `setup.py`. The report names them.
-- Payment services other than Stripe, and alerts or backups set up outside the repository.
+- Payment services other than Stripe by the checks of point 4, and alerts or backups set up outside the repository.
+- Every fault with payments. The model misses some, and may not ask twice. No question does not mean that your payments are safe.
+- What a Google key may open. Only Google's console says that.
 - Whether a Stripe check runs for a handler that neither names its file nor is named by it (a
   middleware, a file of the same Go or Java package). The step then says that it could not tell.
 - Which table holds rows that belong to somebody. Everybody who signs in reading a whole table is

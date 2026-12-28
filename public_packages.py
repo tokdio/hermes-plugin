@@ -63,7 +63,7 @@ def _names_in(name, text):
     return {found[1] for line in lines if "@" not in line and "://" not in line and (found := _PYTHON_NAME.match(line))}
 
 
-def _ask(address, method="GET"):
+def ask(address, method="GET"):
     """The answer, or None when there is no such thing."""
     question = urllib.request.Request(address, method=method, headers={"User-Agent": "package-check"})
     try:
@@ -87,7 +87,7 @@ def _day(text):
 
 def _npm_day(name, today):
     address = f"{NPM}/{name.replace('/', '%2F')}"
-    answer = _ask(address, "HEAD")
+    answer = ask(address, "HEAD")
     if answer is None:
         return None
     changed = datetime.datetime.strptime(answer[0]["Last-Modified"], "%a, %d %b %Y %H:%M:%S %Z").date()
@@ -95,10 +95,10 @@ def _npm_day(name, today):
     if changed <= before:
         return changed
     try:
-        document = _ask(address)
+        document = ask(address)
         return document and _day(json.loads(document[1])["time"]["created"])
     except TooLarge:  # Such as "next". The counter of downloads refuses many questions, so it is asked only here.
-        downloads = _ask(f"{NPM_DOWNLOADS}/{before - datetime.timedelta(60)}:{before}/{name}")
+        downloads = ask(f"{NPM_DOWNLOADS}/{before - datetime.timedelta(60)}:{before}/{name}")
         if downloads and json.loads(downloads[1])["downloads"] > 0:
             return before
         raise
@@ -109,7 +109,7 @@ def first_day(registry, name, today):
     try:
         if registry == "npm":
             return _npm_day(name, today)
-        answer = _ask(f"{RUBYGEMS}/{name}.json" if registry == "RubyGems" else f"{PYPI}/{name}/json")
+        answer = ask(f"{RUBYGEMS}/{name}.json" if registry == "RubyGems" else f"{PYPI}/{name}/json")
         if answer is None:
             return None
         content = json.loads(answer[1])

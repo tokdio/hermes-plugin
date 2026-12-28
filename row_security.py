@@ -371,30 +371,55 @@ def _of_somebody(tokens):
 
 
 def _condition(tokens):
-    return " ".join(token.value for token in tokens if token.value not in "()")
+    """The words without the brackets around them. The brackets of a call without arguments stay."""
+    words = " ".join(token.value for token in tokens).replace("( )", "()").split(" ")
+    return " ".join(word for word in words if word not in ("(", ")"))
 
 
 def _is_always_true(condition):
     return condition in ("true", "1 = 1")
 
 
+_AS_TEXT = r"(?: : : text)?"
+_WHO_ASKS = rf"(?:select )?auth \. uid \(\)(?: as \w+)?{_AS_TEXT}"
+_COLUMN = rf"\w+(?: \. \w+)*{_AS_TEXT}"
+_ONLY_SIGNED_IN = re.compile(
+    rf"{_WHO_ASKS} is not null|(?:select )?auth \. role \(\)(?: as \w+)?{_AS_TEXT} = {SIGNED_IN}{_AS_TEXT}"
+)
+_IS_THEIR_OWN = re.compile(rf"{_WHO_ASKS} = {_COLUMN}|{_COLUMN} = {_WHO_ASKS}")
+
+
+def _who_passes(rule, *conditions):
+    """Who passes all of these conditions whatever the row says, or None."""
+    if all(map(_is_always_true, conditions)) and rule.roles & STRANGERS:
+        return "Anybody"
+    if all(_is_always_true(each) or _ONLY_SIGNED_IN.fullmatch(each) for each in conditions) and rule.roles & {"public", SIGNED_IN}:
+        return "Everybody who signs in"
+    return None
+
+
 def _who_and_what(rule):
-    """(who, what, severity) of a rule that lets everybody in, or None."""
-    is_for_strangers = bool(rule.roles & STRANGERS)
-    if rule.only_narrows or not (is_for_strangers or SIGNED_IN in rule.roles):
+    """(who, what, severity) of a rule that lets everybody in, or None. Postgres asks `using` about
+    the row as it was and `with check` about the row as it will be, so a delete is asked only the first."""
+    if rule.only_narrows:
         return None
-    can_write = {
-        "insert": _is_always_true(rule.check),
-        "delete": _is_always_true(rule.using),
-        "update": _is_always_true(rule.using) and (not rule.check or _is_always_true(rule.check)),
-        "all": _is_always_true(rule.using) and (not rule.check or _is_always_true(rule.check)),
-    }.get(rule.command, False)
-    who = "Anybody" if is_for_strangers else "Everybody who signs in"
-    if can_write:
-        what = {"insert": "add rows to", "delete": "delete every row of", "update": "change every row of"}
-        return who, what.get(rule.command, "read, change and delete every row of"), "medium" if rule.command == "insert" else "high"
-    if rule.command in ("select", "all") and _is_always_true(rule.using) and is_for_strangers:
-        return who, "read every row of", "medium"
+    reaches = _who_passes(rule, rule.using)
+    changes = _who_passes(rule, rule.using, rule.check or rule.using)
+    if rule.command == "insert":
+        adds = _who_passes(rule, rule.check)
+        return (adds, "add rows to", "medium") if adds else None
+    if rule.command == "delete" and reaches:
+        return reaches, "delete every row of", "high"
+    if rule.command == "update":
+        if changes:
+            return changes, "change every row of", "high"
+        # The check compares with who signed in, so a stranger never passes it.
+        if reaches and rule.roles & {"public", SIGNED_IN} and _IS_THEIR_OWN.fullmatch(rule.check):
+            return "Everybody who signs in", "take over every row of", "high"
+    if rule.command == "all" and reaches:
+        return reaches, "read, change and delete every row of" if changes == reaches else "read and delete every row of", "high"
+    if rule.command == "select" and reaches == "Anybody":
+        return reaches, "read every row of", "medium"
     return None
 
 
@@ -444,9 +469,12 @@ def _no_row_security(table, shown):
 
 
 def _open_rule(rule, shown, who, what, severity):
+    asks = "lets every request through" if who == "Anybody" else "asks only that a person is signed in"
+    if what in ("take over every row of", "read and delete every row of"):
+        asks = "limits only how a row may look after a change, and not whose row it was"
     return finding(
         "code", OPEN_ROW_RULE, f"{shown}: {rule.name}", rule.path, rule.line, severity, f"{who} can {what} {shown}",
-        why=f"The rule \"{rule.name}\" lets every request through. Kata read the migrations, not the live database.",
+        why=f"The rule \"{rule.name}\" {asks}. Kata read the migrations, not the live database.",
         what_to_do="Is that meant to be so, as for a public list of articles? Then leave this finding with that reason. "
                    "If not, say who may do it, and have a migration replace the rule with one that names them.",
     )

@@ -4,7 +4,7 @@ import datetime
 import re
 from pathlib import Path
 
-from . import codetext, firebase_rules, lockfiles, row_security
+from . import build_settings, codetext, firebase_rules, lockfiles, row_security
 from .checked import Checked
 from .findings import finding
 
@@ -15,7 +15,7 @@ _NAME_FOR_THE_BROWSER = re.compile(
 # The end decides: ..._PASSWORD_MIN_LENGTH holds no password.
 _HOLDS_A_SECRET = re.compile(
     r"_(SERVICE_ROLE(_KEY)?|SERVICE_KEY|SECRET(_ACCESS)?(_KEY|_TOKEN)?|PRIVATE_KEY|ADMIN_KEY|PASSWORD|DATABASE_URL|"
-    r"(OPENAI|ANTHROPIC|CLAUDE|GEMINI|GROQ|MISTRAL|REPLICATE|ELEVENLABS|RESEND|SENDGRID|MAILGUN|TWILIO|GITHUB|STRIPE_SECRET)"
+    r"(OPENAI|ANTHROPIC|CLAUDE|GEMINI|GROQ|MISTRAL|REPLICATE|ELEVENLABS|OPENROUTER|RESEND|SENDGRID|MAILGUN|TWILIO|GITHUB|STRIPE_SECRET)"
     r"(_API)?_(KEY|TOKEN|AUTH_TOKEN))$"
 )
 # What is only on or off is a switch, such as "sign in with a password", and no secret.
@@ -110,7 +110,9 @@ def look_at_browser_names(code, deadline):
                     switches.add(name)
                 if _HOLDS_A_SECRET.search(name) and name not in found:
                     found[name] = _secret_in_a_browser(name, path, number)
-    return Checked([each for name, each in found.items() if name not in switches], {SECRET_IN_A_BROWSER: read}, not_read)
+    by_the_build, settings_files = build_settings.keys_put_into_the_page(code.folder, SECRET_IN_A_BROWSER, not_read, deadline)
+    findings = [each for name, each in found.items() if name not in switches] + by_the_build
+    return Checked(findings, {SECRET_IN_A_BROWSER: sorted({*read, *settings_files})}, sorted(set(not_read)))
 
 
 def _secret_in_a_browser(name, path, line):
