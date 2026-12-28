@@ -13,6 +13,8 @@ from . import redaction, scanners, schema_check
 from .reading import ReadableCode, ReadingFailed
 
 MOST_CALLS = 4
+
+LLM_TASK = "tokdio_customer_report"
 MOST_LETTERS_OF_MESSAGE = 20_000
 LONGEST_TITLE, LONGEST_QUESTION = 120, 600
 # With the title and their headings less than the 1,500 letters Kata takes.
@@ -103,7 +105,7 @@ def _asked(llm, readable, message):
         try:
             answer = llm.structured(
                 INSTRUCTIONS, blocks + last, schema=REPLY,
-                purpose="tokdio.customer_report", temperature=0.0, max_tokens=3000, timeout=300,
+                task=LLM_TASK, purpose="tokdio.customer_report", temperature=0.0, max_tokens=3000, timeout=300,
             ).data
         except Exception as error:  # noqa: BLE001 any provider or configuration error of the host
             reason = redaction.one_line(f"{type(error).__name__}: {error}", readable.parts, 200)

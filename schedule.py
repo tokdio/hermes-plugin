@@ -26,7 +26,7 @@ def _script(hermes, hermes_home):
     )
 
 
-def set_up(hermes_home, minutes, deliver, deadline):
+def set_up(hermes_home, minutes, deliver, deadline, prefix="hermes"):
     """What to tell the person. A job that is there already stays as it is."""
     if not 1 <= minutes <= 60:
         raise AuditFailed("the minutes between two rounds are 1 to 60")
@@ -51,4 +51,5 @@ def set_up(hermes_home, minutes, deliver, deadline):
         raise AuditFailed("Hermes did not keep the job")
     kept = "are kept on this computer only" if deliver == "local" else f"go to {deliver}"
     return (f"Hermes now does a round with Kata every {minutes} minutes, without a model unless Kata asks for a reading. Notices {kept}.\n"
-            "It runs while Hermes's gateway runs: hermes gateway status\nTo end it: hermes cron list, then hermes cron remove <its number>")
+            f"It runs while Hermes's gateway runs: {prefix} gateway status\n"
+            f"To end it: {prefix} cron list, then {prefix} cron remove <its number>")

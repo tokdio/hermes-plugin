@@ -9,6 +9,8 @@ from .reading import NEVER_SENT, ReadingFailed
 
 # From the mildest to the strictest.
 RECOMMENDATIONS = ["merge", "wait", "do_not_merge"]
+
+LLM_TASK = "tokdio_advice"
 MOST_LETTERS = {
     "reason": 240, "danger_here": 500, "risk_of_merging": 400, "tested": 350, "undo": 250, "waiting_for": 300,
 }
@@ -152,7 +154,7 @@ def advise(llm, before, after, changed, packages, path, claim, checks, data_fold
     blocks = [scrub(redaction.blank(block, parts)) for block in question]
     try:
         answer = llm.structured(
-            INSTRUCTIONS, blocks, schema=REPLY, purpose="tokdio.advice", temperature=0.0, max_tokens=4000, timeout=300,
+            INSTRUCTIONS, blocks, schema=REPLY, task=LLM_TASK, purpose="tokdio.advice", temperature=0.0, max_tokens=4000, timeout=300,
         )
     except Exception as error:  # noqa: BLE001 any provider or configuration error of the host
         raise ReadingFailed(

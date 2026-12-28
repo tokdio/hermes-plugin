@@ -24,6 +24,8 @@ CHECKLIST = Path(__file__).with_name("checklist.md")
 CHECKLIST_ITEMS = re.findall(r"^- `([a-z-]+)`", CHECKLIST.read_text(), re.MULTILINE)
 LISTS = ["fix-first", "hand-over", "leave", None]
 
+LLM_TASK = "tokdio_reading"
+
 # Claude refuses a reply schema in which an object may hold further keys.
 REPLY = {
     "type": "object", "additionalProperties": False,
@@ -214,7 +216,7 @@ def read(llm, folder, scanner_findings, secret_hits, scrub=None):
         try:
             answer = llm.structured(
                 INSTRUCTIONS + CHECKLIST.read_text(), blocks, schema=REPLY,
-                purpose="tokdio.reading", temperature=0.0, max_tokens=8000, timeout=300,
+                task=LLM_TASK, purpose="tokdio.reading", temperature=0.0, max_tokens=8000, timeout=300,
             )
         except Exception as error:  # noqa: BLE001 any provider or configuration error of the host
             reason = reader.words(f"{type(error).__name__}: {error}", 200)

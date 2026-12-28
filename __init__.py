@@ -1,13 +1,26 @@
 """tokdio: a security audit of your own repository, from Hermes. Only this file knows Hermes's SDK."""
 
-import sys
-
 from hermes_sdk import CliArgument, CliContext, CliResult, Plugin, ToolCall
 
-from . import commands
+from . import advice, commands, customer_reports, reading
 
 plugin = Plugin()
 plugin.skill("audit", "skills/audit/SKILL.md")
+plugin.auxiliary_task(
+    reading.LLM_TASK, display_name="Tokdio audit reading",
+    description="Reads repository code to explain and rank security audit findings.",
+    defaults={"timeout": 300},
+)
+plugin.auxiliary_task(
+    advice.LLM_TASK, display_name="Tokdio merge advice",
+    description="Explains the risk of merging a patch that closes known package holes.",
+    defaults={"timeout": 300},
+)
+plugin.auxiliary_task(
+    customer_reports.LLM_TASK, display_name="Tokdio customer brief",
+    description="Turns a customer's fault report into a short brief for Kata.",
+    defaults={"timeout": 300},
+)
 
 
 @plugin.tool(toolset="tokdio", summary="Security audit of one repository")
@@ -37,9 +50,17 @@ def audit_command(ctx: CliContext, args):
     arguments=(CliArgument("repository", help="A name from the repositories setting. The message comes from standard input"),),
 )
 def report_command(ctx: CliContext, args):
-    if sys.stdin.isatty():
+    if ctx.interactive:
         ctx.echo("Paste the customer's message, then press Control-D on an empty line.")
-    return CliResult(status=commands.report_command(ctx.services, ctx.echo, args["repository"], sys.stdin.read()))
+    if ctx.ui is None:
+        ctx.echo("tokdio: no result, this command needs terminal input.", style="error")
+        return CliResult(status=1)
+    try:
+        message = ctx.ui.read_input(raw=True, max_bytes=customer_reports.MOST_LETTERS_OF_MESSAGE * 4)
+    except (RuntimeError, ValueError) as failure:
+        ctx.echo(f"tokdio: no result, the message was not read. {failure}", style="error")
+        return CliResult(status=1)
+    return CliResult(status=commands.report_command(ctx.services, ctx.echo, args["repository"], message))
 
 
 @plugin.cli_command("tokdio tick", "One round with Kata, for a scheduled job")

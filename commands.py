@@ -150,8 +150,7 @@ def schedule_command(services, say, minutes, deliver):
     try:
         if not settings.load(services).kata_is_set:
             raise AuditFailed("no Kata address or token is set (hermes plugins config tokdio)")
-        # Hermes keeps this plugin's own files in <its home>/plugin-data/tokdio.
-        say(schedule.set_up(services.data_dir.parent.parent, minutes, deliver, Deadline()))
+        say(schedule.set_up(services.profile_home, minutes, deliver, Deadline(), prefix=services.cli_prefix))
     except (AuditFailed, settings.BadSettings, OSError) as failure:
         say(f"tokdio: no job was set up. {failure}")
         return 1
