@@ -4,7 +4,7 @@ import json
 from collections import Counter
 from pathlib import Path
 
-from . import audit, connect, customer_reports, schedule, settings, source, tick
+from . import audit, connect, customer_reports, doctor, schedule, settings, source, tick
 from .kata import Kata, KataFailed
 from .process import AuditFailed, Deadline
 from .reading import ReadingFailed
@@ -143,6 +143,17 @@ def tick_command(services, say):
         say(f"tokdio: no result, the tick failed. {failure}")
         return 1
     return tick.tick(services, say, configured)
+
+
+def doctor_command(services, say, ui=None):
+    """The exit code of `hermes tokdio doctor`."""
+    def ask(prompt, default=""):
+        return None if ui is None else ui.ask(prompt, default=default)
+
+    def confirm(prompt, default=False):
+        return False if ui is None else ui.confirm(prompt, default=default)
+
+    return doctor.run(services, say, ask=ask, confirm=confirm)
 
 
 def schedule_command(services, say, minutes, deliver):

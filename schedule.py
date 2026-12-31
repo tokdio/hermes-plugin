@@ -6,11 +6,13 @@ import shlex
 import shutil
 from pathlib import Path
 
-from .process import AuditFailed, bare_environment, run
+from .process import AuditFailed, ProgramFailed, bare_environment, run
 
 SCRIPT_NAME = "tokdio-tick.sh"
 JOB_NAME = "Kata: scans and notices"
+JOB_MINUTES = 2
 TIME_LIMIT_SECONDS = 60
+GATEWAY_TIME_LIMIT_SECONDS = 120
 # The scheduler's PATH is short, so the script names the folders these are in now.
 _PROGRAMS = ("git", "gitleaks", "trivy", "zizmor", "bandit", "oxlint", "jscpd", "bwrap")
 _WHERE_NOTICES_GO = re.compile(r"[\w@:.+-]{1,200}")
@@ -24,6 +26,58 @@ def _script(hermes, hermes_home):
         f"export PATH={shlex.quote(os.pathsep.join(folders))}:\"$PATH\"\n"
         f"exec {shlex.quote(hermes)} tokdio tick\n"
     )
+
+
+def hermes_output(hermes_home, deadline, *arguments, time_limit=TIME_LIMIT_SECONDS):
+    hermes = shutil.which("hermes")
+    if hermes is None:
+        raise AuditFailed("the program hermes was not found")
+    environment = bare_environment(HERMES_HOME=str(hermes_home))
+    return run("hermes " + arguments[0], [hermes, *arguments], deadline=deadline, time_limit=time_limit, env=environment)
+
+
+def job_is_there(hermes_home, deadline):
+    """Whether Hermes has the job that runs the tick script."""
+    return SCRIPT_NAME.encode() in hermes_output(hermes_home, deadline, "cron", "list", "--all")
+
+
+# Hermes says a gateway is up in each of these ways, on each platform.
+_RUNNING_GATEWAY_LINES = (
+    "gateway is running",
+    "gateway service is running",
+    "gateway is supervised by launchd",
+    "detached fallback process is running",
+    "detached gateway process is running",
+    "gateway process running",
+    "gateway process is running",
+)
+
+
+def gateway_is_running(hermes_home, deadline):
+    """What `hermes gateway status` says, read from its own words. The stopped
+    forms (`Gateway is not running`, `gateway service is stopped`, `Gateway
+    service is not loaded`, `No gateway process detected`) match none of these."""
+    output = hermes_output(hermes_home, deadline, "gateway", "status", time_limit=GATEWAY_TIME_LIMIT_SECONDS)
+    said = output.decode("utf-8", "replace").lower()
+    return any(line in said for line in _RUNNING_GATEWAY_LINES)
+
+
+def start_gateway(hermes_home, deadline, prefix="hermes"):
+    """Install and start Hermes's background gateway through Hermes's own commands, and prove it runs."""
+    if gateway_is_running(hermes_home, deadline):
+        return f"The gateway was already running. Check it with: {prefix} gateway status"
+    try:
+        hermes_output(hermes_home, deadline, "gateway", "install", "--start-now", time_limit=GATEWAY_TIME_LIMIT_SECONDS)
+    except ProgramFailed as failure:
+        raise AuditFailed(f"the gateway could not be started: {failure.last_line()}") from None
+    if not gateway_is_running(hermes_home, deadline):
+        try:
+            hermes_output(hermes_home, deadline, "gateway", "start", time_limit=GATEWAY_TIME_LIMIT_SECONDS)
+        except ProgramFailed as failure:
+            raise AuditFailed(f"the gateway could not be started: {failure.last_line()}") from None
+    if not gateway_is_running(hermes_home, deadline):
+        raise AuditFailed("the gateway is not running yet")
+    return f"The gateway is installed and running. Check it with: {prefix} gateway status\nTo stop it: {prefix} gateway stop"
 
 
 def set_up(hermes_home, minutes, deliver, deadline, prefix="hermes"):

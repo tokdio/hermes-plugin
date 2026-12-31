@@ -74,6 +74,11 @@ def connect_command(ctx: CliContext, args):
     return CliResult(status=commands.connect_command(ctx.services, ctx.echo, args["kata"], args["name"], ui=ctx.ui))
 
 
+@plugin.cli_command("tokdio doctor", "Check and repair what keeps this Hermes from doing Kata's work")
+def doctor_command(ctx: CliContext, args):
+    return CliResult(status=commands.doctor_command(ctx.services, ctx.echo, ui=ctx.ui))
+
+
 @plugin.cli_command("tokdio tick", "One round with Kata, for a scheduled job")
 def tick_command(ctx: CliContext, args):
     return CliResult(status=commands.tick_command(ctx.services, ctx.echo))

@@ -46,13 +46,22 @@ def _address(settings, repository):
 
 
 def _advise(kata, services, settings, request, deadline):
-    address = _address(settings, request["repo"])
-    with source.before_and_after(address, request["repo"], deadline, request["commit"]) as (before, after, changed):
-        given = advice.advise(
-            services.llm, before, after, changed, request["packages"], request["path"], request["claim"], request["checks"],
-            services.data_dir, deadline, scrub=services.redaction.redact,
-        )
-    kata.send_advice({"job_id": request["job_id"], **given})
+    try:
+        address = _address(settings, request["repo"])
+        with source.before_and_after(address, request["repo"], deadline, request["commit"]) as (before, after, changed):
+            given = advice.advise(
+                services.llm, before, after, changed, request["packages"], request["path"], request["claim"], request["checks"],
+                services.data_dir, deadline, scrub=services.redaction.redact,
+            )
+        kata.send_advice({"job_id": request["job_id"], **given})
+    except Exception as failure:
+        if isinstance(failure, KataFailed) and not isinstance(failure, KataRefused):
+            raise  # Kata was not there. It hands the advice out again.
+        try:
+            kata.send_failure(request["job_id"], getattr(failure, "reason", OTHER_FAILURE))
+        except KataFailed as not_told:
+            raise AuditFailed(f"{failure}. Kata does not know: {not_told}") from None
+        raise
 
 
 def _verify(kata, settings, request, data_folder, deadline):
@@ -88,7 +97,8 @@ def _look(kata, services, settings, request, deadline):
 
 def _do_the_work(services, say, settings):
     kata = Kata(settings.kata_url, settings.kata_token, settings.ca_file)
-    audits, wanted_advice, notices = kata.work()
+    # The account suggestions are for connect; a later call changes no setting.
+    audits, wanted_advice, notices, _ = kata.work()
     services.data_dir.mkdir(parents=True, exist_ok=True)
     _pass_on_notices(kata, say, notices, services.data_dir)
     if audits and audits[0]["commit"]:

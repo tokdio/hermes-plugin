@@ -148,7 +148,7 @@ The same audit runs from a terminal, or from a coding agent such as Claude Code.
 3.11 or newer and the scanners above, and uses scanners only:
 
 ```sh
-git clone --branch v0.7.0 --depth 1 https://github.com/tokdio/hermes-plugin ~/.tokdio/plugin
+git clone --branch v0.8.0 --depth 1 https://github.com/tokdio/hermes-plugin ~/.tokdio/plugin
 python3 -I ~/.tokdio/plugin audit ~/code/my-app
 ```
 
@@ -232,7 +232,7 @@ hermes tokdio connect                # names it "hermes", and uses https://kata.
 hermes tokdio connect --name laptop  # another name; --kata http://127.0.0.1:8080 for a local Kata
 ```
 
-It asks Kata for a connection and prints a short code, such as `BCDF-GHJK`. Open the Repositories
+It asks Kata for a connection and prints a short code, such as `BCDF-GHJK`. Open the Connect Hermes
 page in Kata, type the code there and press Use this code. A page of its own names this computer and
 asks you to connect it. Only go on if you see that code on your own computer right now: whoever has
 this Hermes gets the names of your repositories and can send findings. Press Connect there.
@@ -243,19 +243,47 @@ keeps secrets. When Hermes does not let a plugin write there, it writes
 still wins when it is set. It saves Kata's address as `kata_url`; without `--kata` it uses the
 address already set, or `https://kata.tokdio.com`. Only https is allowed, except on this computer.
 
-Then it does what is left, each after a yes in the terminal:
+It first makes one call, so Kata's page shows Connected with the time it called before any optional
+choice. It first asks about your accounts:
 
-1. It asks which GitHub accounts Kata may name. Kata never fills this in, because Hermes does not
-   trust what Kata says. The accepted names are letters, digits and hyphens, such as `me`; the
-   accounts setting is `connected_accounts`.
-2. It adds the job that calls Kata every two minutes, without a model. If it cannot, it prints the
-   one command to do it yourself: `hermes tokdio schedule`.
-3. It says which scanners are missing and installs nothing.
-4. It makes one call so Kata's page shows Connected.
+1. It asks which GitHub accounts Kata may name. Kata suggests the accounts connected in it and
+   Hermes shows their names; only your yes writes them into `connected_accounts`, beside the ones
+   already there. A no writes nothing. The accepted names are letters, digits and hyphens, such as
+   `me`; a name that is not a GitHub login is dropped, and names Kata sends later change nothing.
+   Without a suggestion, it asks you to type them.
 
-Any member of the organization can disconnect a Hermes on the Repositories page. Its next call is
+Then it runs the same six checks as `hermes tokdio doctor` (below), each one plain line with
+one yes before any repair it can make. It ends with an error while anything is still missing, so
+connect does not report success while nothing will call Kata.
+
+Any member of the organization can disconnect a Hermes on the Hermes page in Settings. Its next call is
 refused, and what it had taken goes back to waiting. The name of a disconnected Hermes can be used
 again. An older plugin with a token from `kata agent add` keeps working.
+
+### Check and repair: `hermes tokdio doctor`
+
+Run this to see why a connected Hermes is not doing Kata's work, or after moving your scanners:
+
+```sh
+hermes tokdio doctor
+```
+
+It checks six things, one plain line each, and exits 0 only when all six pass:
+
+1. **Kata is reached with the kept token.** One authenticated call that takes no work and copies no
+   key or login. If the token is refused or missing it says to run `hermes tokdio connect`.
+2. **The job exists.** Hermes has the job that runs `tokdio-tick.sh` every two minutes. If it is
+   missing, one yes adds it with `hermes cron create` (the same as `hermes tokdio schedule`).
+3. **The gateway runs.** Hermes's gateway is running so the job fires. If it is stopped, one yes
+   installs and starts it with `hermes gateway install --start-now` (then `hermes gateway start` if it
+   is still stopped).
+4. **`connected_accounts` holds the accounts.** At least one valid GitHub account is set. If not, one
+   yes asks the same account question as connect.
+5. **A model is set.** Hermes has a model configured. This is not repaired for you: the line names
+   `hermes model`, and no key or login is read or copied.
+6. **The scanners are installed.** `git`, `gitleaks` and `trivy` are found. Missing required scanners
+   are installed with one yes through `brew install` when Homebrew is present; otherwise the line
+   gives the exact install commands. Optional scanners that are missing are named in the line.
 
 ### A round with Kata
 

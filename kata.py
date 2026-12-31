@@ -71,8 +71,33 @@ class Kata:
             reason = getattr(error, "reason", error)
             raise KataFailed(f"Kata could not be reached: {reason}") from None
 
+    def check(self):
+        """Prove Kata takes the kept token without taking any work.
+
+        Notice 0 does not exist: once the token is accepted Kata answers 404, and nothing is changed.
+        """
+        path = "/api/v1/notices/0/taken"
+        request = urllib.request.Request(
+            self._url + path, data=b"", method="POST",
+            headers={"Authorization": f"Bearer {self._token}", "Content-Type": "application/json"},
+        )
+        try:
+            with self._opener.open(request, timeout=TIME_LIMIT_SECONDS):
+                return
+        except urllib.error.HTTPError as error:
+            error.close()
+            if error.code == 404:
+                return
+            if error.code in (401, 403):
+                raise KataRefused("Kata refused the kept token; run hermes tokdio connect again") from None
+            failure = KataRefused if error.code in (400, 409, 413) else KataFailed
+            raise failure(f"Kata answered {error.code} to {path}") from None
+        except (urllib.error.URLError, OSError) as error:
+            reason = getattr(error, "reason", error)
+            raise KataFailed(f"Kata could not be reached: {reason}") from None
+
     def work(self):
-        """(audits to run, advice to give, notices to pass on)."""
+        """(audits to run, advice to give, notices to pass on, connected accounts)."""
         try:
             work = json.loads(self._call("/api/v1/work"))
             audits = [{k: str(a[k]) for k in ("job_id", "repo", "commit")} for a in work["audits"] or []]
@@ -85,9 +110,11 @@ class Kata:
                 {"id": int(n["id"]), "text": str(n["text"]), "url": str(n["url"])}
                 for n in work["notices"] or []
             ]
+            listed = work.get("accounts")
+            accounts = [each for each in listed if isinstance(each, str)] if isinstance(listed, list) else []
         except (ValueError, KeyError, TypeError):
             raise KataFailed("Kata's list of work cannot be read") from None
-        return audits, advice, notices
+        return audits, advice, notices, accounts
 
     def send_audit(self, findings_file_bytes):
         self._call("/api/v1/audits", findings_file_bytes)

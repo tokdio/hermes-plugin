@@ -5,7 +5,7 @@ import re
 import shutil
 import time
 
-from . import scanners, schedule, settings
+from . import doctor, settings
 from .kata import (
     Kata,
     KataFailed,
@@ -14,10 +14,9 @@ from .kata import (
     checked_opener,
     fetch_connection_token,
 )
-from .process import AuditFailed, Deadline
+from .process import Deadline
 
 DEFAULT_KATA_URL = "https://kata.tokdio.com"
-JOB_MINUTES = 2
 _ACCOUNT = re.compile(r"[A-Za-z0-9-]+")
 
 
@@ -29,44 +28,33 @@ def _no_confirm(_prompt, default=False):
     return False
 
 
-def missing_scanners(which=shutil.which):
-    """(required, optional) tools the audit uses that are not installed."""
-    required = ("git", "gitleaks", "trivy")
-    optional = tuple(name for name in scanners.INSTALL_HINTS if name not in required)
-    return (
-        [name for name in required if which(name) is None],
-        [name for name in optional if which(name) is None],
-    )
-
-
-def _say_missing_scanners(say, which):
-    required, optional = missing_scanners(which)
-    if not required and not optional:
-        say("All the scanners the audit uses are installed.")
-        return
-    if required:
-        say("Missing scanners (needed for an audit):")
-        for name in required:
-            say(f"  {name}: {scanners.INSTALL_HINTS[name]}")
-    if optional:
-        say("Optional scanners not installed:")
-        for name in optional:
-            say(f"  {name}: {scanners.INSTALL_HINTS[name]}")
-    say("Nothing was installed.")
-
-
-def _ask_connected_accounts(services, say, ask, confirm):
+def _ask_connected_accounts(services, say, ask, confirm, suggested=()):
     say("If you name GitHub accounts, whoever controls Kata may have any repository of theirs audited "
         "that this computer can read, and get its findings. Not its code, and no found secret.")
     current = services.settings.get("connected_accounts", []) or []
+    existing = [str(name) for name in current] if isinstance(current, list) else []
     left_as_it_is = "connected_accounts is left as it is." + (
         "" if current else f" Until you set it, audits asked for in Kata fail: {services.cli_prefix} plugins config tokdio"
     )
+    valid = []
+    for name in suggested:
+        if isinstance(name, str) and _ACCOUNT.fullmatch(name) and name.lower() not in {each.lower() for each in valid}:
+            valid.append(name)
+    if valid:
+        say("Kata has these GitHub accounts connected: " + ", ".join(valid))
+        if not confirm("May Hermes audit repositories of these GitHub accounts when Kata names them?", default=True):
+            say(left_as_it_is)
+            return None
+        known = {name.lower() for name in existing}
+        names = existing + [name for name in valid if name.lower() not in known]
+        services.settings.set("connected_accounts", names)
+        say("Kata may name repositories of these GitHub accounts: " + ", ".join(names))
+        return names
     if not confirm("Name your GitHub accounts now? Without them this Hermes refuses the audits you ask for in Kata.", default=not current):
         say(left_as_it_is)
         return None
-    if isinstance(current, list) and current:
-        say("Now Kata may name: " + ", ".join(str(name) for name in current))
+    if existing:
+        say("Now Kata may name: " + ", ".join(existing))
     typed = ask("GitHub accounts Kata may name, with commas between (empty changes nothing)", default="")
     if not (typed or "").strip():
         say(left_as_it_is)
@@ -78,17 +66,6 @@ def _ask_connected_accounts(services, say, ask, confirm):
     services.settings.set("connected_accounts", names)
     say("Kata may name repositories of these GitHub accounts: " + ", ".join(names))
     return names
-
-
-def _set_up_job(services, say, confirm, deadline):
-    if not confirm(f"Add the job that calls Kata every {JOB_MINUTES} minutes, without a model?", default=True):
-        say(f"No job was added. Set it up later with: {services.cli_prefix} tokdio schedule")
-        return
-    try:
-        say(schedule.set_up(services.profile_home, JOB_MINUTES, "local", deadline, prefix=services.cli_prefix))
-    except (AuditFailed, OSError) as failure:
-        say(f"The job was not set up: {failure}")
-        say(f"Set it up with this one command: {services.cli_prefix} tokdio schedule")
 
 
 def _wait_for_token(url, start, ca_file, sleep, clock):
@@ -117,7 +94,7 @@ def connect(services, say, *, kata_url="", name="", ask=None, confirm=None, slee
     checked_opener(chosen, ca_file, "Kata")
     computer_name = (name or "").strip() or "hermes"
     start = begin_connection(chosen, computer_name, ca_file)
-    say("On Repositories in Kata, type this code:")
+    say("On the Connect Hermes page in Kata, type this code:")
     say("")
     say(f"    {start['code']}")
     say("")
@@ -134,12 +111,16 @@ def connect(services, say, *, kata_url="", name="", ask=None, confirm=None, slee
         say(f"Set it with: {services.cli_prefix} plugins config tokdio")
         exit_code = 1
     try:
-        Kata(chosen, token, ca_file).work()
+        _, _, _, suggested_accounts = Kata(chosen, token, ca_file).work()
     except KataFailed as failure:
         say(f"The token was kept, but Kata's first call failed: {failure}")
         return 1
     say(f"Connected as {computer_name}. Kata's Repositories page shows it now.")
-    _ask_connected_accounts(services, say, ask, confirm)
-    _set_up_job(services, say, confirm, deadline)
-    _say_missing_scanners(say, which)
+    # Asked here, with what Kata suggests; the checks then only report it.
+    _ask_connected_accounts(services, say, ask, confirm, suggested_accounts)
+    checked = doctor.run(services, say, ask=ask, confirm=confirm, deadline=deadline, which=which, asks_accounts=False)
+    if exit_code == 0:
+        exit_code = checked
+    if exit_code == 0:
+        say("Kata will hear from this Hermes every two minutes while the gateway runs.")
     return exit_code
