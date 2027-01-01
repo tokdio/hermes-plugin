@@ -175,12 +175,13 @@ def _fetch_with_limit(deadline, git_folder, clone_address, commit, env_extra, si
 
 def fetch_commit(clone_address, git_folder, commit, deadline, token="", size_limit=None):
     """A bare git folder holding one commit and its history, with no checkout.
+    Says which commit: the one asked for, or else the tip of the default branch.
 
     The code is read with git fetch, never an archive: a line `export-ignore` in
     .gitattributes hides a file from an archive, and a later scan would call its
     finding gone. No hook, filter or setting of the repository runs. A folder
     growing past size_limit is stopped at once."""
-    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+    if commit and not re.fullmatch(r"[0-9a-f]{40}", commit):
         raise AuditFailed("the commit to read is not a full commit id")
     _git(deadline, "init", "--bare", "--quiet", str(git_folder))
     extra = {}
@@ -192,13 +193,17 @@ def fetch_commit(clone_address, git_folder, commit, deadline, token="", size_lim
             "GIT_CONFIG_VALUE_0": f"Authorization: basic {encoded}",
         }
     try:
-        _fetch_with_limit(deadline, git_folder, clone_address, commit, extra, size_limit)
+        wanted = commit or "+HEAD:refs/heads/scanned"
+        _fetch_with_limit(deadline, git_folder, clone_address, wanted, extra, size_limit)
     except AuditFailed as failure:
         if failure.reason == OTHER_FAILURE:
             failure.reason = CANNOT_CLONE
         raise
     # A clone of this folder can only take what a ref reaches.
-    _git(deadline, "--git-dir", str(git_folder), "update-ref", "refs/heads/scanned", commit)
+    if commit:
+        _git(deadline, "--git-dir", str(git_folder), "update-ref", "refs/heads/scanned", commit)
+        return commit
+    return _git(deadline, "--git-dir", str(git_folder), "rev-parse", "refs/heads/scanned").strip()
 
 
 def _take_files_as_they_are(git_folder):

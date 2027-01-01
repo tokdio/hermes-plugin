@@ -148,7 +148,7 @@ The same audit runs from a terminal, or from a coding agent such as Claude Code.
 3.11 or newer and the scanners above, and uses scanners only:
 
 ```sh
-git clone --branch v0.9.1 --depth 1 https://github.com/tokdio/hermes-plugin ~/.tokdio/plugin
+git clone --branch v0.9.2 --depth 1 https://github.com/tokdio/hermes-plugin ~/.tokdio/plugin
 python3 -I ~/.tokdio/plugin audit ~/code/my-app
 ```
 

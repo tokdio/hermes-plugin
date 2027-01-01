@@ -1,5 +1,5 @@
 name: tokdio
-version: 0.9.1
+version: 0.9.2
 manifest_version: 2
 description: "Security audit of your own repository: vulnerable packages, leaked keys, unsafe server settings and workflows, missing checks, open data, copied code and a model's reading, in one report on your disk."
 license: Apache-2.0
@@ -12,16 +12,16 @@ optional_env:
   - TOKDIO_KATA_TOKEN
   - TOKDIO_FORGEJO_TOKEN
 config_schema:
-  repositories:
-    type: list
-    default: []
-    label: Repositories
-    description: 'Repositories you may audit by name: [{"name": "owner/repo", "clone": "git@host:owner/repo.git"}].'
   connected_accounts:
     type: list
     default: []
     label: Connected GitHub accounts
-    description: 'Optional. GitHub accounts, such as ["me"], whose repositories your Kata server may ask this Hermes to audit without each being listed above. They are cloned from github.com with your own git sign-in. Whoever controls that server could then have any repository of these accounts that you can read audited, and get its findings, but not its code and no found secret.'
+    description: 'Filled in by "hermes tokdio connect". GitHub accounts, such as ["me"], whose repositories your Kata server may ask this Hermes to audit without each being listed under Other repositories. They are cloned from github.com with your own git sign-in. Whoever controls that server could then have any repository of these accounts that you can read audited, and get its findings, but not its code and no found secret.'
+  repositories:
+    type: list
+    default: []
+    label: Other repositories (optional)
+    description: 'Only for a repository outside your connected GitHub accounts, such as one on another git server. Empty is normal. Each is {"name": "owner/repo", "clone": "git@host:owner/repo.git"}.'
   ask_public_registries:
     type: bool
     default: false

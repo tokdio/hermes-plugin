@@ -71,11 +71,11 @@ def _fetch_one(job_folder, kata, request, agent, deadline):
     failure = None
     try:
         address = clone_address(request["repo"])
-        save_request(job_folder, request, agent)
-        source.fetch_commit(
+        commit = source.fetch_commit(
             address, str(job_folder / "repository.git"), request["commit"], deadline, token=token,
             size_limit=MOST_FETCHED_BYTES,
         )
+        save_request(job_folder, {**request, "commit": commit}, agent)
     except AuditFailed as error:
         failure = error
     except OSError:
