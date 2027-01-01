@@ -96,6 +96,14 @@ class Kata:
             reason = getattr(error, "reason", error)
             raise KataFailed(f"Kata could not be reached: {reason}") from None
 
+    def repositories(self):
+        """The repositories Kata may ask this Hermes to audit. Asking takes no work."""
+        try:
+            listed = json.loads(self._call("/api/v1/repositories"))["repositories"]
+            return [each for each in listed if isinstance(each, str)]
+        except (ValueError, KeyError, TypeError):
+            raise KataFailed("Kata's list of repositories cannot be read") from None
+
     def work(self):
         """(audits to run, advice to give, notices to pass on, connected accounts)."""
         try:

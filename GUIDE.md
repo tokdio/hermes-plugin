@@ -148,7 +148,7 @@ The same audit runs from a terminal, or from a coding agent such as Claude Code.
 3.11 or newer and the scanners above, and uses scanners only:
 
 ```sh
-git clone --branch v0.9.0 --depth 1 https://github.com/tokdio/hermes-plugin ~/.tokdio/plugin
+git clone --branch v0.9.1 --depth 1 https://github.com/tokdio/hermes-plugin ~/.tokdio/plugin
 python3 -I ~/.tokdio/plugin audit ~/code/my-app
 ```
 
@@ -250,10 +250,14 @@ without asking, and says what it did:
    and prints the command that changes them. Kata may then have any repository of theirs audited that
    this computer can read. A name that is not a GitHub login is dropped, and names Kata sends later change
    nothing. Only when Kata suggests none does it ask you to type them.
-2. It adds the job that calls Kata every two minutes, starts Hermes's gateway and installs missing
-   scanners with `brew`, each only when missing.
+2. It adds the job that calls Kata every two minutes and installs missing scanners with `brew`, each
+   only when missing.
+3. If Hermes's gateway is stopped it asks before starting it: the gateway is Hermes's own service and
+   also runs your other scheduled jobs and chat connections.
+4. It tries to read each repository connected in Kata, and names those this computer cannot read.
+   Private repositories need a GitHub sign-in here: `gh auth login`, then `gh auth setup-git`.
 
-Then it runs the same six checks as `hermes tokdio doctor` (below), each one plain line. It ends with an
+Then it runs the same seven checks as `hermes tokdio doctor` (below), each one plain line. It ends with an
 error while anything is still missing, so connect does not report success while nothing will call Kata.
 
 Any member of the organization can disconnect a Hermes on the Hermes page in Settings. Its next call is
@@ -268,7 +272,7 @@ Run this to see why a connected Hermes is not doing Kata's work, or after moving
 hermes tokdio doctor
 ```
 
-It checks six things, one plain line each, and exits 0 only when all six pass:
+It checks seven things, one plain line each, and exits 0 only when all seven pass:
 
 1. **Kata is reached with the kept token.** One authenticated call that takes no work and copies no
    key or login. If the token is refused or missing it says to run `hermes tokdio connect`.
@@ -279,9 +283,11 @@ It checks six things, one plain line each, and exits 0 only when all six pass:
    is still stopped).
 4. **`connected_accounts` holds the accounts.** At least one valid GitHub account is set. If not, one
    yes asks the same account question as connect.
-5. **A model is set.** Hermes has a model configured. This is not repaired for you: the line names
+5. **The repositories can be read.** Each repository Kata names is reached with this computer's own
+   sign-in, without fetching its code. This is not repaired for you.
+6. **A model is set.** Hermes has a model configured. This is not repaired for you: the line names
    `hermes model`, and no key or login is read or copied.
-6. **The scanners are installed.** `git`, `gitleaks` and `trivy` are found. Missing required scanners
+7. **The scanners are installed.** `git`, `gitleaks` and `trivy` are found. Missing required scanners
    are installed with one yes through `brew install` when Homebrew is present; otherwise the line
    gives the exact install commands. Optional scanners that are missing are named in the line.
 

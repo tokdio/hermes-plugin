@@ -61,7 +61,7 @@ Ubuntu, Debian and the optional scanners: [in the guide](GUIDE.md#install). Ther
 **2. Audit your app.** It needs Python 3.11 or newer:
 
 ```sh
-git clone --branch v0.9.0 --depth 1 https://github.com/tokdio/hermes-plugin ~/.tokdio/plugin
+git clone --branch v0.9.1 --depth 1 https://github.com/tokdio/hermes-plugin ~/.tokdio/plugin
 python3 -I ~/.tokdio/plugin audit ~/code/my-app
 ```
 
@@ -95,7 +95,7 @@ I may not know the terminal. Say in plain words what you are about to do, and as
 1. My app is in the folder we are in. If it does not look like an app, ask me where it is.
 2. See what is missing: git, gitleaks 8.19 or newer, trivy, Python 3.11 or newer, and on Linux bubblewrap (its command is bwrap). Four more are optional, so offer one only if my app has something for it: zizmor for GitHub workflows, bandit for Python code, oxlint for JavaScript or TypeScript tests, jscpd for code copied in many places. Tell me what each is for, ask me, then install only what is missing: with Homebrew if I have it, otherwise gitleaks and trivy from their official releases with the checksum checked, zizmor and bandit with pipx or uv, oxlint and jscpd with npm, and the rest from my system's own packages. Do not build anything from source. Never pipe a download into a shell. If a step needs my password, give me the command to run myself and wait.
 3. Get the audit, outside my app:
-   git clone --branch v0.9.0 --depth 1 https://github.com/tokdio/hermes-plugin ~/.tokdio/plugin
+   git clone --branch v0.9.1 --depth 1 https://github.com/tokdio/hermes-plugin ~/.tokdio/plugin
    Read its GUIDE.md and process.py, and tell me in two or three sentences what it will do on my computer.
 4. Run it. It uses scanners only, starts nothing of my app and sends nothing to Tokdio:
    python3 -I ~/.tokdio/plugin audit "<my app's folder>"
@@ -145,8 +145,12 @@ hermes tokdio doctor
 ```
 
 It prints one line for each check: Kata's token, the 2-minute job, the gateway, `connected_accounts`,
-the model and the scanners. Where the plugin can fix what is wrong it asks one yes. It never copies a
-login or a key.
+whether this computer can read your connected repositories, the model and the scanners. Where the
+plugin can fix what is wrong it asks one yes. It never copies a login or a key, and never changes
+your git or GitHub sign-in.
+
+Private repositories are fetched with this computer's own GitHub sign-in: run `gh auth login`, then
+`gh auth setup-git`.
 
 ## Found a mistake?
 

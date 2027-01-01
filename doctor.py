@@ -5,7 +5,7 @@ import os
 import re
 import shutil
 
-from . import schedule, scanners, settings
+from . import schedule, scanners, settings, source
 from .kata import Kata, KataFailed
 from .process import AuditFailed, Deadline, run as run_program
 
@@ -60,6 +60,37 @@ def check_kata(services, say, deadline):
     return True
 
 
+def check_repositories(services, say, deadline):
+    """Kata only names a repository: the code is fetched with this computer's own sign-in."""
+    prefix = services.cli_prefix
+    url = str(services.settings.get("kata_url", "") or "").strip().rstrip("/")
+    ca_file = os.path.expanduser(str(services.settings.get("ca_file", "") or ""))
+    try:
+        names = Kata(url, settings.token_of(services), ca_file).repositories()
+        configured = settings.load(services)
+    except (KataFailed, settings.BadSettings) as failure:
+        say(f"✗ Repositories: could not be checked: {failure}")
+        return False
+    not_allowed, unread = [], []
+    for name in names:
+        address = configured.address_of(name)
+        if address is None:
+            not_allowed.append(name)
+        elif not source.can_read(deadline.within(60), address):
+            unread.append(name)
+    if not_allowed:
+        say(f"✗ Repositories: this Hermes is not allowed to audit {', '.join(not_allowed)}. "
+            f"Run: {prefix} plugins config tokdio")
+    if unread:
+        say(f"✗ Repositories: this computer cannot read {', '.join(unread)}. Sign in to GitHub here "
+            f"with an account that can: gh auth login, then gh auth setup-git. Then run: {prefix} tokdio doctor")
+    if not_allowed or unread:
+        return False
+    say(f"✓ Repositories: this computer can read all {len(names)} that Kata names." if names
+        else "✓ Repositories: Kata names none to read yet.")
+    return True
+
+
 def check_job(services, say, confirm, deadline):
     prefix = services.cli_prefix
     try:
@@ -97,7 +128,9 @@ def check_gateway(services, say, confirm, deadline):
     except AuditFailed as failure:
         say(f"✗ Gateway: could not be checked: {failure}. Run: {prefix} gateway install")
         return False
-    if not confirm("Hermes's gateway is not running, so the job will not call Kata. Start it now? It runs in the background.", default=True):
+    question = ("Kata can only reach you while Hermes's gateway runs. It is Hermes's own background service, "
+                "so it also runs your other scheduled jobs and chat connections. Start it now?")
+    if not confirm(question, default=True):
         say(f"✗ Gateway: not running. Run: {prefix} gateway install")
         return False
     try:
@@ -181,16 +214,18 @@ def check_scanners(services, say, confirm, deadline, which):
     return not required
 
 
-def run(services, say, *, ask=None, confirm=None, deadline=None, which=shutil.which, asks_accounts=True):
-    """The exit code of `hermes tokdio doctor`: 0 when all six checks pass."""
+def run(services, say, *, ask=None, confirm=None, confirm_gateway=None, deadline=None, which=shutil.which,
+        asks_accounts=True):
+    """The exit code of `hermes tokdio doctor`: 0 when all seven checks pass."""
     ask = ask or _no_ask
     confirm = confirm or _no_confirm
     deadline = deadline or Deadline()
     results = [
         check_kata(services, say, deadline),
         check_job(services, say, confirm, deadline),
-        check_gateway(services, say, confirm, deadline),
+        check_gateway(services, say, confirm_gateway or confirm, deadline),
         check_accounts(services, say, ask, confirm, deadline, asks_accounts),
+        check_repositories(services, say, deadline),
         check_model(services, say, deadline),
         check_scanners(services, say, confirm, deadline, which),
     ]

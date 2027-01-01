@@ -112,6 +112,15 @@ def _clone(deadline, clone_address, *arguments):
         raise
 
 
+def can_read(deadline, clone_address):
+    """Whether git here reaches this address, signed in as a fetch for an audit is."""
+    try:
+        _git(deadline, "ls-remote", "--quiet", clone_address, "HEAD", env_extra=_own_sign_in(deadline, clone_address))
+    except AuditFailed:
+        return False
+    return True
+
+
 def folder_size(folder):
     return sum(path.stat().st_size for path in Path(folder).rglob("*") if path.is_file() and not path.is_symlink())
 

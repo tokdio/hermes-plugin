@@ -29,7 +29,7 @@ def _no_confirm(_prompt, default=False):
 
 
 def _yes(_prompt, default=False):
-    """Connecting does what has to be done. `hermes tokdio doctor` still asks."""
+    """Connecting does what is the plugin's own without asking. The gateway is Hermes's: that is asked."""
     return True
 
 
@@ -121,9 +121,9 @@ def connect(services, say, *, kata_url="", name="", ask=None, confirm=None, slee
     say(f"Connected as {computer_name}. Kata's Repositories page shows it now.")
     # Set here, from what Kata suggests; the checks then only report it.
     _ask_connected_accounts(services, say, ask, confirm, suggested_accounts)
-    checked = doctor.run(services, say, ask=ask, confirm=_yes, deadline=deadline, which=which, asks_accounts=False)
+    checked = doctor.run(services, say, ask=ask, confirm=_yes, confirm_gateway=confirm, deadline=deadline, which=which, asks_accounts=False)
     if exit_code == 0:
         exit_code = checked
     if exit_code == 0:
-        say("Kata will hear from this Hermes every two minutes while the gateway runs.")
+        say("This Hermes now does what you ask for in Kata, while its gateway runs.")
     return exit_code
