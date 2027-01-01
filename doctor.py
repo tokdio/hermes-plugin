@@ -167,6 +167,7 @@ def check_scanners(services, say, confirm, deadline, which):
         return True
     brew = which("brew")
     if brew and confirm(f"Missing scanners: {', '.join(required)}. Install them with brew now?", default=True):
+        say(f"Installing {', '.join(required)} with brew. This can take a few minutes.")
         try:
             run_program("brew", [brew, "install", *required], deadline=deadline, time_limit=900)
         except (AuditFailed, OSError) as failure:

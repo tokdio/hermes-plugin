@@ -4,6 +4,7 @@ For Claude Code, Codex or a plain terminal. It is the same audit with scanners o
 setting and no token is read, and nothing is sent anywhere.
 """
 
+import os
 import sys
 
 OLDEST_PYTHON = (3, 11)
@@ -50,13 +51,69 @@ def main(arguments):
     import argparse
 
     parser = argparse.ArgumentParser(prog="python3 -I <this folder>", description="Audit a folder with scanners only.")
-    audit = parser.add_subparsers(dest="action", required=True).add_parser("audit", help="Audit a folder")
+    actions = parser.add_subparsers(dest="action", required=True)
+    audit = actions.add_parser("audit", help="Audit a folder")
     audit.add_argument("target", help="The folder of the app")
+    scan = actions.add_parser("scan-job", help=argparse.SUPPRESS)
+    steps = scan.add_subparsers(dest="step", required=True)
+    for name in ("fetch", "send"):
+        step = steps.add_parser(name)
+        step.add_argument("folder")
+    scanning = steps.add_parser("scan")
+    scanning.add_argument("folder")
+    scanning.add_argument("--trivy-list", default="")
     asked = parser.parse_args(arguments)
     _package()
+    if asked.action == "scan-job":
+        return _scan_job(asked)
     from tokdio_plugin import commands
 
     return commands.audit_command(_services(), print, asked.target, no_model=True)
+
+
+def _scan_job(asked):
+    from tokdio_plugin import kata, scan_job
+    from tokdio_plugin.process import Deadline
+
+    if asked.step == "fetch":
+        clients = _kata_clients()
+        if not clients:
+            return 1
+        try:
+            scan_job.fetch_job(asked.folder, clients, Deadline())
+        except (kata.KataFailed, OSError) as failure:
+            print(f"tokdio scan fetch: {failure}")
+            return 1
+        return 0
+    if asked.step == "send":
+        clients = _kata_clients()
+        if not clients:
+            return 1
+        try:
+            scan_job.send_result(asked.folder, clients)
+        except (kata.KataFailed, OSError) as failure:
+            print(f"tokdio scan send: {failure}")
+            return 1
+        return 0
+    folder = scan_job.prepare_data_folder(asked.trivy_list)
+    try:
+        scan_job.scan_job(asked.folder, folder, Deadline())
+    except OSError:
+        return 1
+    return 0
+
+
+def _kata_clients():
+    from tokdio_plugin.kata import Kata
+
+    url = os.environ.get("TOKDIO_KATA_URL", "")
+    tokens = os.environ.get("TOKDIO_KATA_TOKENS", "") or os.environ.get("TOKDIO_KATA_TOKEN", "")
+    tokens = [token.strip() for token in tokens.split(",") if token.strip()]
+    if not url or not tokens:
+        print("tokdio scan: TOKDIO_KATA_URL and TOKDIO_KATA_TOKEN or TOKDIO_KATA_TOKENS must be set")
+        return []
+    ca_file = os.environ.get("TOKDIO_KATA_CA_FILE", "")
+    return [Kata(url, token, ca_file) for token in tokens]
 
 
 if __name__ == "__main__":

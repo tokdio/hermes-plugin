@@ -9,6 +9,7 @@ CANNOT_CLONE = "cannot_clone"
 ACCOUNT_NOT_ALLOWED = "account_not_allowed"
 SCANNER_MISSING = "scanner_missing"
 TOOK_TOO_LONG = "took_too_long"
+TOO_BIG = "too_big"
 OTHER_FAILURE = "audit_failed"
 
 

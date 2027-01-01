@@ -17,14 +17,19 @@ def run_audit(services, target, no_model):
     """(Audit, what happened with Kata). `services` are what Hermes gives a plugin."""
     configured = settings.load(services)
     deadline = Deadline()
-    listed = target in configured.repositories
+    address = configured.address_of(target)
+    is_folder = target not in configured.repositories and Path(target).expanduser().is_dir()
+    listed = address is not None and not is_folder
     if listed:
-        code_of = source.cloned(configured.repositories[target], target, deadline)
-    elif Path(target).expanduser().is_dir():
+        code_of = source.cloned(address, target, deadline)
+    elif is_folder:
         code_of = source.copied(Path(target).expanduser(), deadline)
     else:
         names = ", ".join(sorted(configured.repositories)) or "none"
-        raise AuditFailed(f"{target!r} is neither a folder nor a listed repository (listed: {names})")
+        raise AuditFailed(
+            f"{target!r} is neither a folder nor a listed repository (listed: {names}), "
+            "nor one of your connected_accounts"
+        )
     with code_of as code:
         result = audit.run(
             code, services.data_dir, deadline, llm=None if no_model else services.llm, scrub=services.redaction.redact,
@@ -103,15 +108,18 @@ def report_command(services, say, repository, message):
         configured = settings.load(services)
         if not configured.kata_is_set:
             raise AuditFailed("no Kata server is set")
-        if repository not in configured.repositories:
+        address = configured.address_of(repository)
+        if address is None:
             names = ", ".join(sorted(configured.repositories)) or "none"
-            raise AuditFailed(f"{repository!r} is not a listed repository (listed: {names})")
+            raise AuditFailed(
+                f"{repository!r} is not a listed repository (listed: {names}), nor one of your connected_accounts"
+            )
         if not message.strip():
             raise AuditFailed("the message is empty")
         if len(message) > customer_reports.MOST_LETTERS_OF_MESSAGE:
             raise AuditFailed(f"the message is longer than {customer_reports.MOST_LETTERS_OF_MESSAGE} letters")
         deadline = Deadline()
-        with source.cloned(configured.repositories[repository], repository, deadline) as code:
+        with source.cloned(address, repository, deadline) as code:
             written, question = customer_reports.brief_from(
                 services.llm, code, message, deadline, services.redaction.redact
             )

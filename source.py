@@ -1,10 +1,14 @@
 """Get the code to audit into a temporary folder, without running any of it."""
 
+import base64
 import contextlib
 import os
 import re
 import shutil
+import signal
+import subprocess
 import tempfile
+import time
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -12,6 +16,8 @@ from pathlib import Path
 from .process import (
     CANNOT_CLONE,
     OTHER_FAILURE,
+    TOO_BIG,
+    TOOK_TOO_LONG,
     AuditFailed,
     ProgramFailed,
     bare_environment,
@@ -24,6 +30,7 @@ SCANNER_SETTINGS_FILES = frozenset(
     {".gitleaks.toml", ".gitleaksignore", ".trivyignore", ".trivyignore.yaml", "trivy.yaml"}
 )
 GIT_TIME_LIMIT_SECONDS = 600
+FETCH_SIZE_POLL_SECONDS = 0.05
 METADATA_GIT_FOLDER = Path("metadata", ".git")
 SUBMODULE_TREE_MODE = "160000"
 ABSENT_TREE_MODE, FILE_TREE_MODES = "000000", {"100644", "100755"}
@@ -70,7 +77,9 @@ def _git(deadline, *arguments, env_extra=None):
     except ProgramFailed as failure:
         last_line = (failure.error_output.strip().splitlines() or ["no message"])[-1]
         without_credentials = re.sub(r"(\w+://)[^/@\s]+@", r"\1", last_line)
-        raise AuditFailed(f"git failed: {without_credentials[:300]}") from None
+        lower = without_credentials.lower()
+        reason = TOO_BIG if any(words in lower for words in ("no space left on device", "out of diskspace", "disk full")) else OTHER_FAILURE
+        raise AuditFailed(f"git failed: {without_credentials[:300]}", reason) from None
     return output.decode("utf-8", "surrogateescape")
 
 
@@ -101,6 +110,86 @@ def _clone(deadline, clone_address, *arguments):
         if failure.reason == OTHER_FAILURE:
             failure.reason = CANNOT_CLONE
         raise
+
+
+def folder_size(folder):
+    return sum(path.stat().st_size for path in Path(folder).rglob("*") if path.is_file() and not path.is_symlink())
+
+
+def _stop_with_its_children(process):
+    """git starts further programs, which would go on writing into a folder that is about to be deleted."""
+    try:
+        os.killpg(process.pid, signal.SIGKILL)
+    except ProcessLookupError:
+        pass  # they all ended by themselves
+    process.wait()
+
+
+def _fetch_with_limit(deadline, git_folder, clone_address, commit, env_extra, size_limit):
+    """git fetch, killed if the folder grows past the limit before it ends."""
+    environment = bare_environment(
+        GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_LFS_SKIP_SMUDGE="1",
+        GIT_TERMINAL_PROMPT="0", **env_extra,
+    )
+    command = ["git", "-c", f"core.hooksPath={os.devnull}", "-c", "core.fsmonitor=false",
+               "--git-dir", str(git_folder), "fetch", "--quiet", "--no-tags", "--no-write-fetch-head",
+               "--", clone_address, commit]
+    seconds = deadline.limit(GIT_TIME_LIMIT_SECONDS)
+    with tempfile.TemporaryFile() as errors:
+        process = subprocess.Popen(command, env=environment, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=errors,
+                                   start_new_session=True)
+        started = time.monotonic()
+        try:
+            while process.poll() is None:
+                if size_limit is not None and folder_size(git_folder) > size_limit:
+                    _stop_with_its_children(process)
+                    raise AuditFailed("the repository is larger than the scanner allows", TOO_BIG)
+                if time.monotonic() - started > seconds:
+                    _stop_with_its_children(process)
+                    raise AuditFailed(f"git did not finish within {int(seconds)} seconds", TOOK_TOO_LONG)
+                try:
+                    process.wait(timeout=FETCH_SIZE_POLL_SECONDS)
+                except subprocess.TimeoutExpired:
+                    pass
+        finally:
+            if process.poll() is None:
+                _stop_with_its_children(process)
+        if size_limit is not None and folder_size(git_folder) > size_limit:
+            raise AuditFailed("the repository is larger than the scanner allows", TOO_BIG)
+        errors.seek(0)
+        error_output = errors.read().decode("utf-8", "replace")
+    if process.returncode != 0:
+        last_line = (error_output.strip().splitlines() or ["no message"])[-1]
+        without_credentials = re.sub(r"(\w+://)[^/@\s]+@", r"\1", last_line)
+        raise AuditFailed(f"git failed: {without_credentials[:300]}")
+
+
+def fetch_commit(clone_address, git_folder, commit, deadline, token="", size_limit=None):
+    """A bare git folder holding one commit and its history, with no checkout.
+
+    The code is read with git fetch, never an archive: a line `export-ignore` in
+    .gitattributes hides a file from an archive, and a later scan would call its
+    finding gone. No hook, filter or setting of the repository runs. A folder
+    growing past size_limit is stopped at once."""
+    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+        raise AuditFailed("the commit to read is not a full commit id")
+    _git(deadline, "init", "--bare", "--quiet", str(git_folder))
+    extra = {}
+    if token:
+        encoded = base64.b64encode(f"x-access-token:{token}".encode()).decode()
+        extra = {
+            "GIT_CONFIG_COUNT": "1",
+            "GIT_CONFIG_KEY_0": f"http.{GITHUB}/.extraHeader",
+            "GIT_CONFIG_VALUE_0": f"Authorization: basic {encoded}",
+        }
+    try:
+        _fetch_with_limit(deadline, git_folder, clone_address, commit, extra, size_limit)
+    except AuditFailed as failure:
+        if failure.reason == OTHER_FAILURE:
+            failure.reason = CANNOT_CLONE
+        raise
+    # A clone of this folder can only take what a ref reaches.
+    _git(deadline, "--git-dir", str(git_folder), "update-ref", "refs/heads/scanned", commit)
 
 
 def _take_files_as_they_are(git_folder):
@@ -192,7 +281,9 @@ def cloned(clone_address, repository, deadline, commit=None):
             commit = _git(deadline, "--git-dir", git_folder, "rev-parse", "HEAD").strip()
         try:
             _git(deadline, "-C", str(folder), "checkout", "--quiet", "--detach", commit, "--")
-        except AuditFailed:
+        except AuditFailed as failure:
+            if failure.reason != OTHER_FAILURE:
+                raise
             raise AuditFailed(f"commit {commit} is not in the repository") from None
         files, submodules = _tree(deadline, git_folder, commit)
         history = _history(Path(git_folder).rename(Path(scratch) / "history.git"))

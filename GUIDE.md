@@ -118,20 +118,20 @@ stops it from working unless you allow it.
 It needs Hermes 1.1 or newer. `hermes --version` says which one you have, and `hermes update` gets the newest.
 
 ```sh
-hermes plugins install tokdio/hermes-plugin
+hermes plugins install tokdio/hermes-plugin --force --enable
 ```
 
 Without Hermes, see [below](#without-hermes).
 
 Hermes scans a plugin before it installs one from an address. For this one it says `BLOCKED` and asks
-"Install anyway?", and then "Enable 'tokdio' now?". It names four files:
+"Install anyway?". It names four files:
 
 - `process.py` starts git and the scanners.
 - `named_settings.py` searches your code for `process.env`. It does not read your settings.
 - `GUIDE.md` and `README.md` hold install commands for you to type, some with `sudo`. The plugin runs none of them.
 
-Read them, then decide. If you said no to the second question, `hermes plugins enable tokdio` switches it on
-later. Without a terminal Hermes refuses until you add `--force`.
+Read them, then decide. `--enable` switches the plugin on, and `--force` also replaces an older one. Hermes may
+then list the settings and ask to edit them: press Enter.
 
 ## Use
 
@@ -148,7 +148,7 @@ The same audit runs from a terminal, or from a coding agent such as Claude Code.
 3.11 or newer and the scanners above, and uses scanners only:
 
 ```sh
-git clone --branch v0.8.0 --depth 1 https://github.com/tokdio/hermes-plugin ~/.tokdio/plugin
+git clone --branch v0.9.0 --depth 1 https://github.com/tokdio/hermes-plugin ~/.tokdio/plugin
 python3 -I ~/.tokdio/plugin audit ~/code/my-app
 ```
 
@@ -243,18 +243,18 @@ keeps secrets. When Hermes does not let a plugin write there, it writes
 still wins when it is set. It saves Kata's address as `kata_url`; without `--kata` it uses the
 address already set, or `https://kata.tokdio.com`. Only https is allowed, except on this computer.
 
-It first makes one call, so Kata's page shows Connected with the time it called before any optional
-choice. It first asks about your accounts:
+It first makes one call, so Kata's page shows Connected with the time it called. Then it does the rest
+without asking, and says what it did:
 
-1. It asks which GitHub accounts Kata may name. Kata suggests the accounts connected in it and
-   Hermes shows their names; only your yes writes them into `connected_accounts`, beside the ones
-   already there. A no writes nothing. The accepted names are letters, digits and hyphens, such as
-   `me`; a name that is not a GitHub login is dropped, and names Kata sends later change nothing.
-   Without a suggestion, it asks you to type them.
+1. It adds the GitHub accounts connected in Kata to `connected_accounts`, beside the ones already there,
+   and prints the command that changes them. Kata may then have any repository of theirs audited that
+   this computer can read. A name that is not a GitHub login is dropped, and names Kata sends later change
+   nothing. Only when Kata suggests none does it ask you to type them.
+2. It adds the job that calls Kata every two minutes, starts Hermes's gateway and installs missing
+   scanners with `brew`, each only when missing.
 
-Then it runs the same six checks as `hermes tokdio doctor` (below), each one plain line with
-one yes before any repair it can make. It ends with an error while anything is still missing, so
-connect does not report success while nothing will call Kata.
+Then it runs the same six checks as `hermes tokdio doctor` (below), each one plain line. It ends with an
+error while anything is still missing, so connect does not report success while nothing will call Kata.
 
 Any member of the organization can disconnect a Hermes on the Hermes page in Settings. Its next call is
 refused, and what it had taken goes back to waiting. The name of a disconnected Hermes can be used

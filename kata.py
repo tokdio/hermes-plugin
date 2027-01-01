@@ -116,6 +116,20 @@ class Kata:
             raise KataFailed("Kata's list of work cannot be read") from None
         return audits, advice, notices, accounts
 
+    def work_for_scanner(self):
+        """The audits Kata hands to its own scanner, with the one-repository token for each."""
+        try:
+            work = json.loads(self._call("/api/v1/work"))
+            return [
+                {
+                    "job_id": str(a["job_id"]), "repo": str(a["repo"]), "commit": str(a["commit"]),
+                    "access_token": str(a.get("access_token", "")),
+                }
+                for a in work["audits"] or []
+            ]
+        except (ValueError, KeyError, TypeError):
+            raise KataFailed("Kata's list of work cannot be read") from None
+
     def send_audit(self, findings_file_bytes):
         self._call("/api/v1/audits", findings_file_bytes)
 

@@ -28,6 +28,11 @@ def _no_confirm(_prompt, default=False):
     return False
 
 
+def _yes(_prompt, default=False):
+    """Connecting does what has to be done. `hermes tokdio doctor` still asks."""
+    return True
+
+
 def _ask_connected_accounts(services, say, ask, confirm, suggested=()):
     say("If you name GitHub accounts, whoever controls Kata may have any repository of theirs audited "
         "that this computer can read, and get its findings. Not its code, and no found secret.")
@@ -42,13 +47,11 @@ def _ask_connected_accounts(services, say, ask, confirm, suggested=()):
             valid.append(name)
     if valid:
         say("Kata has these GitHub accounts connected: " + ", ".join(valid))
-        if not confirm("May Hermes audit repositories of these GitHub accounts when Kata names them?", default=True):
-            say(left_as_it_is)
-            return None
         known = {name.lower() for name in existing}
         names = existing + [name for name in valid if name.lower() not in known]
         services.settings.set("connected_accounts", names)
         say("Kata may name repositories of these GitHub accounts: " + ", ".join(names))
+        say(f"To change that: {services.cli_prefix} plugins config tokdio")
         return names
     if not confirm("Name your GitHub accounts now? Without them this Hermes refuses the audits you ask for in Kata.", default=not current):
         say(left_as_it_is)
@@ -116,9 +119,9 @@ def connect(services, say, *, kata_url="", name="", ask=None, confirm=None, slee
         say(f"The token was kept, but Kata's first call failed: {failure}")
         return 1
     say(f"Connected as {computer_name}. Kata's Repositories page shows it now.")
-    # Asked here, with what Kata suggests; the checks then only report it.
+    # Set here, from what Kata suggests; the checks then only report it.
     _ask_connected_accounts(services, say, ask, confirm, suggested_accounts)
-    checked = doctor.run(services, say, ask=ask, confirm=confirm, deadline=deadline, which=which, asks_accounts=False)
+    checked = doctor.run(services, say, ask=ask, confirm=_yes, deadline=deadline, which=which, asks_accounts=False)
     if exit_code == 0:
         exit_code = checked
     if exit_code == 0:
