@@ -83,7 +83,7 @@ def check_repositories(services, say, deadline):
             f"Run: {prefix} plugins config tokdio")
     if unread:
         say(f"✗ Repositories: this computer cannot read {', '.join(unread)}. Sign in to GitHub here "
-            f"with an account that can: gh auth login, then gh auth setup-git. Then run: {prefix} tokdio doctor")
+            f"with an account that can: add an SSH key to it, or run gh auth login, then gh auth setup-git. Then run: {prefix} tokdio doctor")
     if not_allowed or unread:
         return False
     say(f"✓ Repositories: this computer can read all {len(names)} that Kata names." if names

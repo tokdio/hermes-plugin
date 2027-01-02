@@ -1,6 +1,7 @@
 """The calls to Kata. A token leaves only over a checked connection."""
 
 import json
+import re
 import ssl
 import urllib.error
 import urllib.parse
@@ -10,10 +11,15 @@ TIME_LIMIT_SECONDS = 60
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 BEGIN_PATH = "/api/v1/hermes/requests"
 TOKEN_PATH = "/api/v1/hermes/token"
+_CODE = re.compile(r"[A-Z]{4}-[A-Z]{4}")
 
 
 class KataFailed(Exception):
     pass
+
+
+class KataTokenRefused(KataFailed):
+    """Kata does not take this token: disconnected, or wrong."""
 
 
 class KataPending(KataFailed):
@@ -66,6 +72,8 @@ class Kata:
         except urllib.error.HTTPError as error:
             error.close()
             failure = KataRefused if error.code in (400, 409, 413) else KataFailed
+            if error.code in (401, 403):
+                failure = KataTokenRefused
             raise failure(f"Kata answered {error.code} to {path}") from None
         except (urllib.error.URLError, OSError) as error:
             reason = getattr(error, "reason", error)
@@ -211,7 +219,8 @@ def begin_connection(url, name, ca_file=""):
         }
     except (KeyError, TypeError, ValueError):
         raise KataFailed("Kata's answer to the start of a connection cannot be read") from None
-    if not start["secret"] or not start["code"]:
+    # The code goes to a terminal and into a link, and it comes from a server.
+    if not start["secret"] or not _CODE.fullmatch(start["code"]):
         raise KataFailed("Kata's answer to the start of a connection cannot be read")
     return start
 

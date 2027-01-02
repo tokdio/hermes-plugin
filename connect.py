@@ -4,6 +4,7 @@ import os
 import re
 import shutil
 import time
+import urllib.parse
 
 from . import doctor, settings
 from .kata import (
@@ -97,12 +98,11 @@ def connect(services, say, *, kata_url="", name="", ask=None, confirm=None, slee
     checked_opener(chosen, ca_file, "Kata")
     computer_name = (name or "").strip() or "hermes"
     start = begin_connection(chosen, computer_name, ca_file)
-    say("On the Connect Hermes page in Kata, type this code:")
-    say("")
-    say(f"    {start['code']}")
-    say("")
-    say(f"Kata: {chosen}")
-    say("Waiting for you to press Use this code, then Connect.")
+    # Kata fills the code in only for a browser on this network, and a link alone never connects.
+    say("Open this page and press Connect:")
+    say(f"{chosen}/settings/hermes?{urllib.parse.urlencode({'code': start['code']})}")
+    say(f"If the page asks for the code, type: {start['code']}")
+    say("Waiting for you to press Connect.")
     token = _wait_for_token(chosen, start, ca_file, sleep, clock)
     kept = settings.keep_token(services, token)
     say(f"Token kept in {kept}. It is never shown.")

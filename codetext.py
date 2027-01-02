@@ -1,5 +1,6 @@
 """Small readings of source text that several checks share. Nothing here runs the code."""
 
+import bisect
 import json
 import os
 import re
@@ -49,6 +50,15 @@ def without_comments(text):
     def blank(found):
         return re.sub(r"[^\n]", " ", found.group()) if found.group("comment") else found.group()
     return _STRING_OR_COMMENT.sub(blank, text)
+
+
+def outside_strings(pattern, text):
+    """Each match in JavaScript-like text that does not begin inside a string."""
+    strings = [found.span() for found in _STRING_OR_COMMENT.finditer(text)]
+    for found in pattern.finditer(text):
+        before = bisect.bisect_left(strings, (found.start(), 0)) - 1
+        if before < 0 or strings[before][1] <= found.start():
+            yield found
 
 
 def json_with_comments(text):

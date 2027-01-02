@@ -21,6 +21,7 @@ from .process import (
     AuditFailed,
     ProgramFailed,
     bare_environment,
+    proxy_environment,
     run,
 )
 from .settings import GITHUB
@@ -29,6 +30,7 @@ from .settings import GITHUB
 SCANNER_SETTINGS_FILES = frozenset(
     {".gitleaks.toml", ".gitleaksignore", ".trivyignore", ".trivyignore.yaml", "trivy.yaml"}
 )
+GITHUB_OVER_SSH = "ssh://git@github.com"
 GIT_TIME_LIMIT_SECONDS = 600
 FETCH_SIZE_POLL_SECONDS = 0.05
 METADATA_GIT_FOLDER = Path("metadata", ".git")
@@ -65,12 +67,16 @@ class Code:
     history: History | None = None
 
 
+def _git_environment(extra):
+    return bare_environment(
+        GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_LFS_SKIP_SMUDGE="1",
+        GIT_TERMINAL_PROMPT="0", **proxy_environment(), **extra,
+    )
+
+
 def _git(deadline, *arguments, env_extra=None):
     """git with no settings of the user, the system or the code, so no hook or filter exists."""
-    environment = bare_environment(
-        GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_LFS_SKIP_SMUDGE="1",
-        GIT_TERMINAL_PROMPT="0", **(env_extra or {}),
-    )
+    environment = _git_environment(env_extra or {})
     command = ["git", "-c", f"core.hooksPath={os.devnull}", "-c", "core.fsmonitor=false", *arguments]
     try:
         output = run("git", command, deadline=deadline, time_limit=GIT_TIME_LIMIT_SECONDS, env=environment)
@@ -92,6 +98,10 @@ def changes_of_files(history, deadline):
 def _own_sign_in(deadline, clone_address):
     """The person's own way to sign in to GitHub, for that address only. It is the one setting
     of theirs that git gets, and it is read from a place where no code of others lies."""
+    if clone_address.startswith(GITHUB_OVER_SSH + "/"):
+        # Nobody is there to type a passphrase or accept a server's key, so ssh must not ask.
+        return {"GIT_SSH_COMMAND": "ssh -o BatchMode=yes -o ConnectTimeout=15",
+                "SSH_AUTH_SOCK": os.environ.get("SSH_AUTH_SOCK", "")}
     if not clone_address.startswith(GITHUB + "/"):
         return {}
     question = ["git", "-C", "/", "config", "--get-urlmatch", "credential.helper", GITHUB]
@@ -112,13 +122,26 @@ def _clone(deadline, clone_address, *arguments):
         raise
 
 
-def can_read(deadline, clone_address):
-    """Whether git here reaches this address, signed in as a fetch for an audit is."""
+def _answers(deadline, clone_address):
     try:
         _git(deadline, "ls-remote", "--quiet", clone_address, "HEAD", env_extra=_own_sign_in(deadline, clone_address))
     except AuditFailed:
         return False
     return True
+
+
+def _readable_address(deadline, clone_address):
+    """The address git here can read, or None. Many people sign in to GitHub with an SSH key
+    only, so a repository there that HTTPS does not give is asked for over SSH."""
+    addresses = [clone_address]
+    if clone_address.startswith(GITHUB + "/"):
+        addresses.append(GITHUB_OVER_SSH + clone_address.removeprefix(GITHUB))
+    return next((address for address in addresses if _answers(deadline, address)), None)
+
+
+def can_read(deadline, clone_address):
+    """Whether git here reaches this repository, signed in as a fetch for an audit is."""
+    return _readable_address(deadline, clone_address) is not None
 
 
 def folder_size(folder):
@@ -136,10 +159,7 @@ def _stop_with_its_children(process):
 
 def _fetch_with_limit(deadline, git_folder, clone_address, commit, env_extra, size_limit):
     """git fetch, killed if the folder grows past the limit before it ends."""
-    environment = bare_environment(
-        GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_LFS_SKIP_SMUDGE="1",
-        GIT_TERMINAL_PROMPT="0", **env_extra,
-    )
+    environment = _git_environment(env_extra)
     command = ["git", "-c", f"core.hooksPath={os.devnull}", "-c", "core.fsmonitor=false",
                "--git-dir", str(git_folder), "fetch", "--quiet", "--no-tags", "--no-write-fetch-head",
                "--", clone_address, commit]
@@ -256,6 +276,7 @@ def _changed_paths(deadline, git_folder, before, after):
 @contextlib.contextmanager
 def before_and_after(clone_address, repository, deadline, commit):
     """The code a pull request started from, the code at its commit, and the changed paths."""
+    clone_address = _readable_address(deadline, clone_address) or clone_address
     with tempfile.TemporaryDirectory(prefix="tokdio-") as scratch:
         git_folder = str(Path(scratch) / "git")
         _clone(deadline, clone_address, "--bare", "--", clone_address, git_folder)
@@ -284,6 +305,7 @@ def before_and_after(clone_address, repository, deadline, commit):
 @contextlib.contextmanager
 def cloned(clone_address, repository, deadline, commit=None):
     """The code of one exact commit; without a commit, the tip of the default branch."""
+    clone_address = _readable_address(deadline, clone_address) or clone_address
     with tempfile.TemporaryDirectory(prefix="tokdio-") as scratch:
         folder = Path(scratch) / "code"
         _clone(deadline, clone_address, "--no-checkout", "--", clone_address, str(folder))

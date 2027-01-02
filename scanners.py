@@ -14,6 +14,7 @@ from .process import (
     Deadline,
     ProgramFailed,
     bare_environment,
+    proxy_environment,
     run,
 )
 
@@ -215,9 +216,9 @@ def scan_history(history, deadline):
 
 def _update_database(cache, deadline):
     """The one scanner step with network, and it sees no code. Returns a note."""
-    environment = bare_environment(
-        **{name: value for name, value in os.environ.items() if name.upper().endswith("_PROXY")}
-    )
+    if (cache / "db" / "metadata.json").is_file() and not os.access(cache, os.W_OK):
+        return ""  # mounted read only, as on Kata's scanner: somebody else keeps it up to date
+    environment = bare_environment(**proxy_environment())
     command = ["trivy", "fs", "--download-db-only", "--cache-dir", str(cache), "--quiet",
                "--disable-telemetry", "--skip-version-check"]
     with tempfile.TemporaryDirectory(prefix="tokdio-trivy-") as scratch:

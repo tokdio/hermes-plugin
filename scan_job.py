@@ -13,12 +13,14 @@ import urllib.request
 from pathlib import Path
 
 from . import audit, source
+from .kata import KataFailed, KataTokenRefused
 from .process import ACCOUNT_NOT_ALLOWED, CANNOT_CLONE, OTHER_FAILURE, SCANNER_MISSING, TOO_BIG, TOOK_TOO_LONG, AuditFailed
 from .settings import GITHUB
 
 REQUEST_FILE = "request.json"
 FINDINGS_FILE = "findings.json"
 FAILURE_FILE = "failure.json"
+REFUSED_FILE = "refused.json"
 REPOSITORY_NAME = re.compile(r"[A-Za-z0-9-]+/(?!\.{1,2}$)[A-Za-z0-9._-]+")
 REPORTABLE_REASONS = frozenset({CANNOT_CLONE, ACCOUNT_NOT_ALLOWED, SCANNER_MISSING, TOOK_TOO_LONG, TOO_BIG, OTHER_FAILURE})
 MOST_FETCHED_BYTES = 400_000_000
@@ -59,10 +61,26 @@ def _as_list(katas):
 
 
 def fetch_job(job_folder, katas, deadline):
-    """Lease one job from the first organization that has one, fetch its commit, and say whether there was one."""
+    """Lease one job from the first organization that has one, fetch its commit, and say whether there was one.
+
+    One organization's token that Kata refuses, such as a disconnected scanner's, does not stop the others.
+    It is not a failed scan: which ones they are is noted by position, for the runner to tell."""
+    refused, failed = [], None
     for agent, kata in enumerate(_as_list(katas)):
-        if audits := kata.work_for_scanner():
+        try:
+            audits = kata.work_for_scanner()
+        except KataTokenRefused:
+            refused.append(agent + 1)
+            continue
+        except KataFailed as failure:
+            failed = failure
+            continue
+        if audits:
             return _fetch_one(Path(job_folder), kata, audits[0], agent, deadline)
+    if failed is not None:
+        raise failed
+    if refused:
+        _write_json(Path(job_folder) / REFUSED_FILE, {"tokens": refused})
     return False
 
 

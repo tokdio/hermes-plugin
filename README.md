@@ -61,7 +61,7 @@ Ubuntu, Debian and the optional scanners: [in the guide](GUIDE.md#install). Ther
 **2. Audit your app.** It needs Python 3.11 or newer:
 
 ```sh
-git clone --branch v0.9.2 --depth 1 https://github.com/tokdio/hermes-plugin ~/.tokdio/plugin
+git clone --branch v0.9.4 --depth 1 https://github.com/tokdio/hermes-plugin ~/.tokdio/plugin
 python3 -I ~/.tokdio/plugin audit ~/code/my-app
 ```
 
@@ -95,7 +95,7 @@ I may not know the terminal. Say in plain words what you are about to do, and as
 1. My app is in the folder we are in. If it does not look like an app, ask me where it is.
 2. See what is missing: git, gitleaks 8.19 or newer, trivy, Python 3.11 or newer, and on Linux bubblewrap (its command is bwrap). Four more are optional, so offer one only if my app has something for it: zizmor for GitHub workflows, bandit for Python code, oxlint for JavaScript or TypeScript tests, jscpd for code copied in many places. Tell me what each is for, ask me, then install only what is missing: with Homebrew if I have it, otherwise gitleaks and trivy from their official releases with the checksum checked, zizmor and bandit with pipx or uv, oxlint and jscpd with npm, and the rest from my system's own packages. Do not build anything from source. Never pipe a download into a shell. If a step needs my password, give me the command to run myself and wait.
 3. Get the audit, outside my app:
-   git clone --branch v0.9.2 --depth 1 https://github.com/tokdio/hermes-plugin ~/.tokdio/plugin
+   git clone --branch v0.9.4 --depth 1 https://github.com/tokdio/hermes-plugin ~/.tokdio/plugin
    Read its GUIDE.md and process.py, and tell me in two or three sentences what it will do on my computer.
 4. Run it. It uses scanners only, starts nothing of my app and sends nothing to Tokdio:
    python3 -I ~/.tokdio/plugin audit "<my app's folder>"
@@ -133,9 +133,10 @@ To connect this computer to Kata, run this with Hermes:
 hermes tokdio connect
 ```
 
-It shows a short code. Type it on the Connect Hermes page in Kata and press Use this code, then
-Connect. Hermes fetches its own token and never shows it. After its first call it shows the GitHub
-accounts Kata has connected and asks one yes/no before adding them to `connected_accounts`.
+It shows a link and a short code. Open the link and press Connect. The page fills the code in when your
+browser is on the same network as that computer; otherwise type it.
+Hermes fetches its own token and never shows it. After its first call it adds the GitHub accounts
+connected in Kata to `connected_accounts` and says how to change them.
 [The steps](GUIDE.md#connect-this-hermes).
 
 If a connected Hermes stops answering, or an audit cannot run, check and repair it with one command:
@@ -149,8 +150,8 @@ whether this computer can read your connected repositories, the model and the sc
 plugin can fix what is wrong it asks one yes. It never copies a login or a key, and never changes
 your git or GitHub sign-in.
 
-Private repositories are fetched with this computer's own GitHub sign-in: run `gh auth login`, then
-`gh auth setup-git`.
+Private repositories are fetched with this computer's own GitHub sign-in: an SSH key that works
+without a question, or `gh auth login`, then `gh auth setup-git`.
 
 ## Found a mistake?
 

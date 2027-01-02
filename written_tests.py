@@ -92,8 +92,8 @@ def look(code, deadline):
                 continue
             read[NO_ASSERTION].append(path)
         elif _RUBY.search(path):
-            _note(lines[SWITCHED_OFF], path, text, _RUBY_SWITCHED_OFF)
-            _note(lines[ALWAYS_PASSES], path, text, _RUBY_ALWAYS)
+            _note(lines[SWITCHED_OFF], path, text, _RUBY_SWITCHED_OFF.finditer(text))
+            _note(lines[ALWAYS_PASSES], path, text, _RUBY_ALWAYS.finditer(text))
         else:
             continue
         read[SWITCHED_OFF].append(path)
@@ -119,8 +119,8 @@ def _is_wanted(path):
     return any(name.search(path) for name in (_JAVASCRIPT, _PYTHON, _RUBY))
 
 
-def _note(places, path, text, pattern):
-    for found in pattern.finditer(text):
+def _note(places, path, text, matches):
+    for found in matches:
         places[path].append(codetext.line_at(text, found.start()))
 
 
@@ -174,7 +174,8 @@ def _read_javascript(texts, lines, deadline):
         raise AuditFailed("oxlint gave output that cannot be read") from None
     for path, text in texts.items():
         if path not in unparsed:
-            _note(lines[ALWAYS_PASSES], path, codetext.without_comments(text), _JAVASCRIPT_ALWAYS)
+            code = codetext.without_comments(text)
+            _note(lines[ALWAYS_PASSES], path, code, codetext.outside_strings(_JAVASCRIPT_ALWAYS, code))
     return sorted(unparsed), scanners.version_of("oxlint", ["--version"], deadline), isolated_by
 
 

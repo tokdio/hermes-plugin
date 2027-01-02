@@ -148,7 +148,7 @@ The same audit runs from a terminal, or from a coding agent such as Claude Code.
 3.11 or newer and the scanners above, and uses scanners only:
 
 ```sh
-git clone --branch v0.9.2 --depth 1 https://github.com/tokdio/hermes-plugin ~/.tokdio/plugin
+git clone --branch v0.9.4 --depth 1 https://github.com/tokdio/hermes-plugin ~/.tokdio/plugin
 python3 -I ~/.tokdio/plugin audit ~/code/my-app
 ```
 
@@ -232,10 +232,11 @@ hermes tokdio connect                # names it "hermes", and uses https://kata.
 hermes tokdio connect --name laptop  # another name; --kata http://127.0.0.1:8080 for a local Kata
 ```
 
-It asks Kata for a connection and prints a short code, such as `BCDF-GHJK`. Open the Connect Hermes
-page in Kata, type the code there and press Use this code. A page of its own names this computer and
-asks you to connect it. Only go on if you see that code on your own computer right now: whoever has
-this Hermes gets the names of your repositories and can send findings. Press Connect there.
+It asks Kata for a connection and prints a link and a short code, such as `BCDF-GHJK`. Open the link and
+press Connect. The page fills the code in when your browser is on the same network as that computer;
+otherwise type the code there. Only go on with a code you see on your own computer right now, never with
+a code or link that somebody sent you: whoever has this Hermes sees the names of your repositories and
+can change what Kata says about them.
 
 Hermes fetches its own token once it is approved and never shows it. It keeps the token where Hermes
 keeps secrets. When Hermes does not let a plugin write there, it writes
@@ -255,7 +256,7 @@ without asking, and says what it did:
 3. If Hermes's gateway is stopped it asks before starting it: the gateway is Hermes's own service and
    also runs your other scheduled jobs and chat connections.
 4. It tries to read each repository connected in Kata, and names those this computer cannot read.
-   Private repositories need a GitHub sign-in here: `gh auth login`, then `gh auth setup-git`.
+   Private repositories need a GitHub sign-in here: an SSH key, or `gh auth login`, then `gh auth setup-git`.
 
 Then it runs the same seven checks as `hermes tokdio doctor` (below), each one plain line. It ends with an
 error while anything is still missing, so connect does not report success while nothing will call Kata.
@@ -317,9 +318,9 @@ It reads only repositories on your list, until you set `connected_accounts`:
 
 Then your server may also name any repository of these GitHub accounts. Hermes builds the address
 itself, always on `github.com`, and clones a private one with the sign-in your own git has for
-github.com (its `credential.helper`). What you accept with this: whoever controls that server can
-have any repository of these accounts that you can read audited, and get its findings. Not its
-code, and no found secret.
+github.com (its `credential.helper`), or with your SSH key where that gives nothing. What you
+accept with this: whoever controls that server can have any repository of these accounts that you
+can read audited, and get its findings. Not its code, and no found secret.
 
 ## Optional: a customer's message
 

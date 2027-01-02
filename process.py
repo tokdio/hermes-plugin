@@ -46,6 +46,11 @@ def bare_environment(**extra):
     return {**kept, **extra}
 
 
+def proxy_environment():
+    """The proxy this computer names, for a program that goes out through the network."""
+    return {name: value for name, value in os.environ.items() if name.upper().endswith("_PROXY")}
+
+
 def run(name, command, *, deadline, time_limit, cwd=None, env=None, silent_when_well=False, ends_well=(0,)):
     """Return the standard output. The error output of a scanner may quote the code, so it
     is never passed on; only programs that quote none (git) set it in their message.
