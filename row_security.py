@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from .findings import finding
 
 NO_ROW_SECURITY, OPEN_ROW_RULE, PUBLIC_STORAGE = "data/no-row-security", "data/open-row-rule", "data/public-storage"
+TRUSTS_USER_METADATA = "data/rule-trusts-user-metadata"
 
 _TOKEN = re.compile(r"""
     (?P<skip>\s+|--[^\n]*|/\*.*?\*/)
@@ -432,6 +433,18 @@ def _shows_somebody_s_rows_to_all(rule, table):
     )
 
 
+# Who signed in writes `user_metadata` about themselves, with one call from the browser. Supabase's own
+# linter rejects a rule that reads it: https://github.com/supabase/splinter, lint 0015.
+_THE_TOKEN = re.compile(r"auth \. jwt\b|request\.jwt\.claim")
+
+
+def _trusts_user_metadata(rule):
+    return any(
+        "raw_user_meta_data" in condition or "user_metadata" in condition and _THE_TOKEN.search(condition)
+        for condition in (rule.using, rule.check)
+    )
+
+
 def findings_of(replay, open_schemas):
     found = []
     for table in replay.tables.values():
@@ -446,6 +459,8 @@ def findings_of(replay, open_schemas):
             continue
         is_narrowed = any(rule.only_narrows for rule in table.rules.values())
         for rule in table.rules.values():
+            if _trusts_user_metadata(rule):
+                found.append(_trusting_rule(rule, shown))
             open_to = _who_and_what(rule)
             if open_to is None and not _shows_somebody_s_rows_to_all(rule, table):
                 continue
@@ -465,6 +480,17 @@ def _no_row_security(table, shown):
             "security nothing then decides who sees which row. Kata read the migrations, not the live database.",
         what_to_do="First say who may read and who may change which rows. Then have a migration switch row security on "
                    "for this table and add those rules in the same step: switched on without rules, it locks everybody out.",
+    )
+
+
+def _trusting_rule(rule, shown):
+    return finding(
+        "code", TRUSTS_USER_METADATA, f"{shown}: {rule.name}", rule.path, rule.line, "high",
+        f"A user can give themselves the rights that protect {shown}",
+        why=f"The rule \"{rule.name}\" believes user_metadata, which every signed-in user can change about themselves. "
+            "Kata read the migrations, not the live database.",
+        what_to_do="Keep who may do what where only your server can write it: in app_metadata, or in a table users cannot "
+                   "change. Move the values people have today, then have a migration replace the rule.",
     )
 
 

@@ -1,16 +1,19 @@
 """What a person or the agent can ask for: an audit, or one round with Kata."""
 
+import contextlib
+import functools
 import json
 from collections import Counter
 from pathlib import Path
 
-from . import audit, connect, customer_reports, doctor, schedule, settings, source, tick
+from . import audit, connect, customer_reports, doctor, reading, reading_retries, schedule, settings, source, tick
 from .kata import Kata, KataFailed
 from .process import AuditFailed, Deadline
 from .reading import ReadingFailed
 from .report import not_run
 
 MOST_FINDINGS_TOLD = 20
+SENT = "Sent to Kata."
 
 
 def run_audit(services, target, no_model):
@@ -33,9 +36,13 @@ def run_audit(services, target, no_model):
     with code_of as code:
         result = audit.run(
             code, services.data_dir, deadline, llm=None if no_model else services.llm, scrub=services.redaction.redact,
-            ask_registries=configured.ask_public_registries,
+            ask_registries=configured.ask_public_registries, second_model=functools.partial(reading.has_second_model, services),
         )
-    return result, _send(configured, result, listed, no_model)
+    sent = _send(configured, result, listed, no_model)
+    if sent == SENT:
+        with contextlib.suppress(OSError):  # The audit is done and sent; only a later try would be lost.
+            reading_retries.after_audit(services.data_dir, target, result)
+    return result, sent
 
 
 def _send(configured, result, listed, no_model):
@@ -54,7 +61,7 @@ def _send(configured, result, listed, no_model):
         )
     except KataFailed as failure:
         return f"NOT sent to Kata: {failure}{model_note}"
-    return "Sent to Kata."
+    return SENT
 
 
 def summary(result, sent):
@@ -96,7 +103,9 @@ def audit_command(services, say, target, no_model):
         say(f"tokdio: no result, the audit failed. {failure}")
         return 1
     say(_in_words(summary(result, sent)))
-    if result.reading_failure:
+    if result.reading_partial:
+        say(f"\nNot finished: {result.reading_failure}.")
+    elif result.reading_failure:
         say("\nThe model did not read the code. To audit with scanners only, add --no-model.")
     return 0
 

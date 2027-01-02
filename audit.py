@@ -15,6 +15,7 @@ from . import (
     data_rules,
     licences,
     lockfiles,
+    malicious,
     named_settings,
     old_versions,
     passwords,
@@ -41,7 +42,7 @@ from .checked import (
     with_not_read,
 )
 from .findings import dependency_findings, history_findings, ordered, secret_findings
-from .process import AuditFailed
+from .process import AuditFailed, Deadline
 
 PLUGIN_VERSION = re.search(
     r"^version: (\S+)", Path(__file__).with_name("plugin.yaml").read_text(), re.MULTILINE
@@ -58,17 +59,21 @@ class Audit:
     findings_file: Path
     report_file: Path
     reading_failure: str = ""
+    reading_partial: bool = False
+    reading_may_be_retried: bool = False
+    reading_ran: bool = False
 
 
-def run(code, data_folder, deadline, *, llm=None, job_id=None, scrub=None, ask_registries=False):
+def run(code, data_folder, deadline, *, llm=None, job_id=None, scrub=None, ask_registries=False, second_model=None):
     """`code` is a source.Code. Without `llm` no model is used. Only with `ask_registries` do the
-    names of packages leave the machine."""
+    names of packages leave the machine. `second_model(deadline)` says whether the person set one."""
     scanners.require_tools("gitleaks", "trivy")
     hits, gitleaks_line = scanners.scan_secrets(code.folder, deadline)
     cache = Path(data_folder) / "trivy-cache"
     cache.mkdir(parents=True, exist_ok=True)
     trivy_report, trivy_line = scanners.scan_packages(code.folder, cache, deadline)
     trivy_line = _with_lists_not_read(trivy_line, code.folder, deadline)
+    malicious_note = malicious.refresh(cache, deadline)
     found, packages = dependency_findings(trivy_report)
     found += secret_findings(hits)
     past_hits, history_line, past_findings = _history(code, hits, deadline)
@@ -93,11 +98,14 @@ def run(code, data_folder, deadline, *, llm=None, job_id=None, scrub=None, ask_r
         "licences": checked(functools.partial(licences.look, trivy_report), code, deadline),
         "versions": checked(functools.partial(old_versions.look, trivy_report=trivy_report), code, deadline),
     }
+    steps["malicious-packages"] = checked(
+        functools.partial(malicious.look, trivy_report=trivy_report, cache=cache, note=malicious_note), code, deadline
+    )
     if ask_registries:
         steps["registries"] = checked(public_packages.look, code, deadline)
     found += [each for step in steps.values() for each in step.findings]
 
-    found, dropped, model, reading_line, failure = _reading(llm, code.folder, found, hits, scrub)
+    found, dropped, model, reading_line, failure = _reading(llm, code.folder, found, hits, scrub, deadline, second_model)
     if len(found) > MOST_FINDINGS or len(packages) > MOST_PACKAGES:
         raise AuditFailed(f"{len(found)} findings and {len(packages)} packages are more than findings/1 holds")
 
@@ -129,8 +137,14 @@ def run(code, data_folder, deadline, *, llm=None, job_id=None, scrub=None, ask_r
         "packages": packages,
         "findings": ordered(found),
     }, redaction.secret_parts(hits))
-    findings_file, report_file = _deliver(document, Path(data_folder), deadline)
-    return Audit(document, findings_file, report_file, failure)
+    # After a model, a reply that came in for too long must not cost the scanners' findings.
+    delivery = deadline if llm is None else Deadline(reading.SECONDS_KEPT_TO_DELIVER)
+    findings_file, report_file = _deliver(document, Path(data_folder), delivery)
+    return Audit(
+        document, findings_file, report_file, str(failure or ""),
+        reading_partial=bool(failure and failure.got), reading_may_be_retried=bool(failure and failure.is_passing),
+        reading_ran=reading_line["result"] == "ran",
+    )
 
 
 def _within_limit(paths):
@@ -182,21 +196,25 @@ def _history(code, hits_in_files, deadline):
     return hits, line, found[:MOST_TOLD]
 
 
-def _reading(llm, folder, found, hits, scrub):
-    """A failed reading never takes the scanners' findings with it."""
+def _reading(llm, folder, found, hits, scrub, deadline, second_model):
+    """(findings, dropped, model, coverage line, failure or None). A failed reading never takes the scanners'
+    findings with it, nor what the model said before it failed. Such a step is "failed", never "ran":
+    only a step that ran lets Kata call an old finding gone."""
     line = {
         "step": "reading", "version": "", "data": "", "result": "not-run",
         "isolation": "model-without-tools", "note": "asked for without a model",
     }
     if llm is None:
-        return found, 0, None, line, ""
+        return found, 0, None, line, None
+    failure = None
     try:
-        read, dropped, model = reading.read(llm, folder, found, hits, scrub)
-    except reading.ReadingFailed as failure:
-        line.update(result="failed", note=str(failure)[:300])
-        return found, 0, None, line, str(failure)
-    line.update(result="ran", note="")
-    return read, dropped, (model or "")[:200] or None, line, ""
+        read, dropped, model = reading.read(llm, folder, found, hits, scrub, deadline, second_model)
+        line.update(result="ran", note="")
+    except reading.ReadingFailed as stopped:
+        failure = stopped
+        line.update(result="failed", note=str(stopped)[:300])
+        read, dropped, model = stopped.got or (found, 0, None)
+    return read, dropped, (model or "")[:200] or None, line, failure
 
 
 def _deliver(document, data_folder, deadline):

@@ -123,25 +123,37 @@ def _clone(deadline, clone_address, *arguments):
 
 
 def _answers(deadline, clone_address):
+    """Whether git here reads this address; None when there was no time to learn it."""
     try:
         _git(deadline, "ls-remote", "--quiet", clone_address, "HEAD", env_extra=_own_sign_in(deadline, clone_address))
-    except AuditFailed:
-        return False
+    except AuditFailed as failure:
+        return None if failure.reason == TOOK_TOO_LONG else False
     return True
 
 
-def _readable_address(deadline, clone_address):
-    """The address git here can read, or None. Many people sign in to GitHub with an SSH key
-    only, so a repository there that HTTPS does not give is asked for over SSH."""
-    addresses = [clone_address]
+def _addresses(clone_address):
+    """Many people sign in to GitHub with an SSH key only, so a repository there that HTTPS
+    does not give is asked for over SSH."""
     if clone_address.startswith(GITHUB + "/"):
-        addresses.append(GITHUB_OVER_SSH + clone_address.removeprefix(GITHUB))
-    return next((address for address in addresses if _answers(deadline, address)), None)
+        return [clone_address, GITHUB_OVER_SSH + clone_address.removeprefix(GITHUB)]
+    return [clone_address]
+
+
+def _readable_address(deadline, clone_address):
+    """The address git here can read, or None."""
+    return next((address for address in _addresses(clone_address) if _answers(deadline, address)), None)
 
 
 def can_read(deadline, clone_address):
-    """Whether git here reaches this repository, signed in as a fetch for an audit is."""
-    return _readable_address(deadline, clone_address) is not None
+    """Whether git here reaches this repository, signed in as a fetch for an audit is.
+    None when an address did not answer in time and no other one did."""
+    not_in_time = False
+    for address in _addresses(clone_address):
+        answer = _answers(deadline, address)
+        if answer:
+            return True
+        not_in_time = not_in_time or answer is None
+    return None if not_in_time else False
 
 
 def folder_size(folder):

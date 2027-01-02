@@ -98,6 +98,8 @@ def connect(services, say, *, kata_url="", name="", ask=None, confirm=None, slee
     checked_opener(chosen, ca_file, "Kata")
     computer_name = (name or "").strip() or "hermes"
     start = begin_connection(chosen, computer_name, ca_file)
+    say("Before you connect: this computer must be able to clone your repositories with git, over SSH or with gh. "
+        "Test it: git ls-remote git@github.com:OWNER/REPO.git HEAD")
     # Kata fills the code in only for a browser on this network, and a link alone never connects.
     say("Open this page and press Connect:")
     say(f"{chosen}/settings/hermes?{urllib.parse.urlencode({'code': start['code']})}")
@@ -121,9 +123,12 @@ def connect(services, say, *, kata_url="", name="", ask=None, confirm=None, slee
     say(f"Connected as {computer_name}. Kata's Repositories page shows it now.")
     # Set here, from what Kata suggests; the checks then only report it.
     _ask_connected_accounts(services, say, ask, confirm, suggested_accounts)
-    checked = doctor.run(services, say, ask=ask, confirm=_yes, confirm_gateway=confirm, deadline=deadline, which=which, asks_accounts=False)
+    checked = doctor.run(services, say, ask=ask, confirm=_yes, confirm_gateway=confirm,
+                         confirm_optional=confirm, deadline=deadline, which=which, asks_accounts=False)
     if exit_code == 0:
         exit_code = checked
     if exit_code == 0:
         say("This Hermes now does what you ask for in Kata, while its gateway runs.")
+    else:
+        say(f"Connected, but not everything is ready. Fix what is marked ✗ above, then run: {services.cli_prefix} tokdio doctor")
     return exit_code

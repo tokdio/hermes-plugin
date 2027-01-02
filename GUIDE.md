@@ -20,7 +20,9 @@ Everything the audit does, needs, reads and sends. For the short version see the
    - Does anything check a change? No check on pull requests, a check that cannot fail, a build
      told to ignore errors.
    - Can strangers see my customers' data? Supabase migrations, Firebase rules, and secrets under
-     a name the browser gets (`NEXT_PUBLIC_`, `VITE_`). Also who can change or delete them.
+     a name the browser gets (`NEXT_PUBLIC_`, `VITE_`). Also who can change or delete them, and a rule that believes
+     `user_metadata`, which users write about themselves. A rule on a table that no migration makes, such as
+     storage's, is not seen.
    - Are my users' passwords kept readable? Code that compares the stored one with the typed one. A field with another
      name, such as `pwd`, is not seen.
    - Does the build put a key into the page? A `define` in Vite's settings that copies an AI service's key into code the
@@ -51,6 +53,10 @@ Everything the audit does, needs, reads and sends. For the short version see the
      `.tool-versions`, files such as `.nvmrc`, and lockfiles. Known: Node.js, Python, Ruby, Go, PHP, Java (Temurin), PostgreSQL, MySQL,
      MariaDB, MongoDB, Redis, Valkey, nginx, Ubuntu, Debian, Alpine, Next.js, Nuxt, Angular, Django, Rails and Laravel. A package that is
      only behind its newest version is not told.
+   - Did I install malware? The names and versions in your npm and Python lockfiles, compared on your machine with
+     [OpenSSF's list of malicious packages](https://github.com/ossf/malicious-packages). A package from git, from a
+     folder or from a registry of your own is not compared. A package that was taken out of the lockfile before the
+     audit is not seen.
    - Are these packages real? Only when you set `ask_public_registries` to true.
 5. **Has your Hermes model read the code** against [a short security checklist](checklist.md):
    missing authorization, untrusted input reaching a query, command, path or page, secret
@@ -60,6 +66,15 @@ Everything the audit does, needs, reads and sends. For the short version see the
    throws the copy away. The model has no tools. It can order the
    scanners' findings, explain one that has no explanation yet, and add its own, marked as its own. It cannot
    remove one, or change its title.
+
+   When the model stops part of the way, what it had read stays in the result, which says that only a part was read, and
+   no earlier finding of the model is taken to be gone. When your model was busy, too slow or not reached, the tick reads
+   that repository again later: up to three times, at least half an hour apart, and only when Kata asks for nothing else.
+   This is for a connected computer with the scheduled tick.
+
+   A key that only a guess found (a name such as `api_key` beside a value) in a test or example file is most likely a
+   sample: it is marked low, with the words to check that it was never a real key. A key in a maker's own form, such as
+   one of AWS, Stripe or GitHub, stays high wherever it stands.
 6. **Writes** `findings.json` (format `findings/1`) and `report.html` to
    `<hermes home>/plugin-data/tokdio/audits/`.
 
@@ -148,12 +163,13 @@ The same audit runs from a terminal, or from a coding agent such as Claude Code.
 3.11 or newer and the scanners above, and uses scanners only:
 
 ```sh
-git clone --branch v0.9.4 --depth 1 https://github.com/tokdio/hermes-plugin ~/.tokdio/plugin
+git clone --branch v0.10.0 --depth 1 https://github.com/tokdio/hermes-plugin ~/.tokdio/plugin
 python3 -I ~/.tokdio/plugin audit ~/code/my-app
 ```
 
 The first audit downloads Trivy's vulnerability database, about 2 GB on disk, and needs a few minutes.
-Let it finish before you start a second one.
+It also downloads the list of known malware, about 270 MB, and again
+in a later audit when its copy is older than a day. Let the first audit finish before you start a second one.
 
 The report goes to `~/.tokdio/audits/`. No setting and no token is read, and Kata is not contacted.
 `-I` keeps Python from loading a file of the audited app as a part of itself; without it the audit
@@ -198,6 +214,9 @@ left on a branch would hide what that branch changed before.
   audit. Nothing else of yours.
 - **Trivy** downloads its vulnerability database from its official registry before each scan.
   No code is involved in that step, and the scan itself is offline.
+- **The list of known malware** is downloaded whole from `storage.googleapis.com`, where
+  [OSV](https://google.github.io/osv.dev/data/) puts it, at most once a day. Only names and versions are kept, and
+  they are searched on your machine.
 - **Your model provider** gets, unless you use `--no-model`: the scanners' findings, the file
   list, and the files the model asks for (at most 40 kB each, 400 kB in all, six calls). Lines
   where gitleaks found a secret are blanked, and `.env*`, `*.pem`, `*.key` and `id_*` files are
@@ -208,7 +227,8 @@ left on a branch would hide what that branch changed before.
   sends the name of this computer and the long secret of the connection, and receives the token once
   approved. After that it sends the findings file of a listed repository or of one in your connected
   accounts, which holds no source code and no secret, the advice a model wrote, and one fixed word
-  when an audit it asked for failed. HTTPS only, except `localhost`. Without an address and token
+  when an audit it asked for failed. `hermes tokdio doctor`, and so connect, also sends the names of the
+  repositories Kata listed that it tried to read, each with yes or no, and no error text or folder of yours. HTTPS only, except `localhost`. Without an address and token
   the plugin talks to no server of ours or anyone's besides the ones above.
 - A found secret's value is never written, shown, logged or sent.
 - No telemetry.
@@ -224,6 +244,17 @@ the workflows, and the pull request's own text, with the same blanking.
 ## Optional: a Kata server
 
 ### Connect this Hermes
+
+**Before you connect**, this computer must be able to clone your repositories with git, over SSH or
+with [gh](https://cli.github.com). Test it with one of them in place of `OWNER/REPO`:
+
+```sh
+git ls-remote git@github.com:OWNER/REPO.git HEAD       # with an SSH key
+git ls-remote https://github.com/OWNER/REPO.git HEAD   # with gh, after gh auth login and gh auth setup-git
+```
+
+It prints a line that ends in `HEAD`, without asking for a password or a passphrase. Else add an SSH key
+at https://github.com/settings/keys, or run `gh auth login` and `gh auth setup-git`.
 
 Run this in Hermes on the computer that will audit:
 
@@ -245,7 +276,7 @@ still wins when it is set. It saves Kata's address as `kata_url`; without `--kat
 address already set, or `https://kata.tokdio.com`. Only https is allowed, except on this computer.
 
 It first makes one call, so Kata's page shows Connected with the time it called. Then it does the rest
-without asking, and says what it did:
+and says what it did, asking only where it says so below:
 
 1. It adds the GitHub accounts connected in Kata to `connected_accounts`, beside the ones already there,
    and prints the command that changes them. Kata may then have any repository of theirs audited that
@@ -255,8 +286,10 @@ without asking, and says what it did:
    only when missing.
 3. If Hermes's gateway is stopped it asks before starting it: the gateway is Hermes's own service and
    also runs your other scheduled jobs and chat connections.
-4. It tries to read each repository connected in Kata, and names those this computer cannot read.
-   Private repositories need a GitHub sign-in here: an SSH key, or `gh auth login`, then `gh auth setup-git`.
+4. It tries to read each repository connected in Kata, names those this computer cannot read, and
+   tells Kata which it can and cannot read.
+5. It asks your model one small test question, which holds nothing of your code.
+6. It offers the optional scanners that are missing, with one question. No is fine.
 
 Then it runs the same seven checks as `hermes tokdio doctor` (below), each one plain line. It ends with an
 error while anything is still missing, so connect does not report success while nothing will call Kata.
@@ -285,12 +318,16 @@ It checks seven things, one plain line each, and exits 0 only when all seven pas
 4. **`connected_accounts` holds the accounts.** At least one valid GitHub account is set. If not, one
    yes asks the same account question as connect.
 5. **The repositories can be read.** Each repository Kata names is reached with this computer's own
-   sign-in, without fetching its code. This is not repaired for you.
-6. **A model is set.** Hermes has a model configured. This is not repaired for you: the line names
-   `hermes model`, and no key or login is read or copied.
+   sign-in, without fetching its code. Kata is told which can and cannot be read. This is not repaired
+   for you: the lines give the test and the ways to sign in.
+6. **The model answers.** Hermes has a model configured, and it answers one small test question, asked
+   the way an audit asks. When it does not, the line says whether the model is busy, the sign-in was
+   refused or no answer came in time. With no second model set, it names `hermes fallback add`. This is
+   not repaired for you, and no key or login is read or copied.
 7. **The scanners are installed.** `git`, `gitleaks` and `trivy` are found. Missing required scanners
    are installed with one yes through `brew install` when Homebrew is present; otherwise the line
-   gives the exact install commands. Optional scanners that are missing are named in the line.
+   gives the exact install commands. For the optional scanners that are missing it says what each adds
+   and asks one question, or gives the install commands without Homebrew. No is fine.
 
 ### A round with Kata
 

@@ -60,6 +60,7 @@ def _supabase(folder, checked, deadline):
         checked.not_read += {*replay.programs, *replay.undecided, *replay.buckets_not_followed}
         checked.read.setdefault(row_security.NO_ROW_SECURITY, []).extend([] if replay.programs else read)
         checked.read.setdefault(row_security.OPEN_ROW_RULE, []).extend(each for each in read if each not in replay.undecided)
+        checked.read.setdefault(row_security.TRUSTS_USER_METADATA, []).extend(read)
         checked.read.setdefault(row_security.PUBLIC_STORAGE, []).extend([] if replay.buckets_not_followed else read)
     return found
 

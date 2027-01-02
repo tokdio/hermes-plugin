@@ -34,6 +34,10 @@ _OTHER_REGISTRY = re.compile(r"registry\s*[=:]|npmRegistryServer|--(extra-)?inde
 _ASKS_FOR_MORE = re.compile(r"^[ \t]*(-r|-c|--requirement|--constraint|eval_gemfile|gemspec)\b|^\[(tool\.poetry|dependency-groups)\b", re.MULTILINE)
 
 
+def names_another_registry(text):
+    return _OTHER_REGISTRY.search(text) is not None
+
+
 class NoAnswer(Exception):
     pass
 

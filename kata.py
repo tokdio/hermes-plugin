@@ -8,6 +8,7 @@ import urllib.parse
 import urllib.request
 
 TIME_LIMIT_SECONDS = 60
+READABLE_TIME_LIMIT_SECONDS = 15
 LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
 BEGIN_PATH = "/api/v1/hermes/requests"
 TOKEN_PATH = "/api/v1/hermes/token"
@@ -61,13 +62,13 @@ class Kata:
         self._url = url.rstrip("/")
         self._token = token
 
-    def _call(self, path, body=None):
+    def _call(self, path, body=None, time_limit=TIME_LIMIT_SECONDS):
         request = urllib.request.Request(
             self._url + path, data=body, method="GET" if body is None else "POST",
             headers={"Authorization": f"Bearer {self._token}", "Content-Type": "application/json"},
         )
         try:
-            with self._opener.open(request, timeout=TIME_LIMIT_SECONDS) as response:
+            with self._opener.open(request, timeout=time_limit) as response:
                 return response.read()
         except urllib.error.HTTPError as error:
             error.close()
@@ -111,6 +112,11 @@ class Kata:
             return [each for each in listed if isinstance(each, str)]
         except (ValueError, KeyError, TypeError):
             raise KataFailed("Kata's list of repositories cannot be read") from None
+
+    def send_readable(self, can_read):
+        """Which of its repositories this computer can read: {"owner/name": True or False}."""
+        listed = [{"repo": repository, "can_read": readable} for repository, readable in can_read.items()]
+        self._call("/api/v1/repositories/readable", json.dumps({"repositories": listed}).encode(), READABLE_TIME_LIMIT_SECONDS)
 
     def work(self):
         """(audits to run, advice to give, notices to pass on, connected accounts)."""

@@ -6,12 +6,28 @@ evidence or explanation."""
 
 import json
 import re
+import time
 from pathlib import Path
 
-from . import codetext, redaction, schema_check
+from . import codetext, redaction, schedule, schema_check
 from .findings import SEVERITIES, finding
+from .process import AuditFailed, Deadline
 
 MOST_CALLS = 6
+# Good calls took 19 to 268 seconds.
+MOST_SECONDS_FOR_A_CALL = 300
+# With a second model set, Hermes reaches it after three tries, so six minutes at most, and it answers quickly.
+MOST_SECONDS_WITH_A_SECOND_MODEL = 120
+FEWEST_SECONDS_FOR_A_CALL = 45
+# Hermes tries a call that timed out three times (auxiliary.transient_retries), each for the whole limit, and
+# only then asks the person's other model, if they set one. A plugin can change neither for one call.
+HERMES_TRIES = 3
+SECONDS_BEFORE_ANOTHER_TRY = 20
+# To check the result for secrets, write it and send it to Kata.
+SECONDS_KEPT_TO_DELIVER = 180
+# How the note of a reading begins when it stopped after the model had answered.
+READ_ONLY_PART = "the model read only part of the code"
+READ_NONE = "the model read none of the code, only what the scanners found"
 MOST_BYTES_PER_FILE = 40_000
 MOST_BYTES_IN_ALL = 400_000
 MOST_LISTED_FILES = 3_000
@@ -79,7 +95,66 @@ Checklist:
 
 
 class ReadingFailed(Exception):
-    pass
+    """`is_passing` says that the same reading may work later. `got` is what the answers before the
+    failure gave, as read() returns it, or None when there was no answer."""
+
+    def __init__(self, message, is_passing=False, got=None):
+        super().__init__(message)
+        self.is_passing = is_passing
+        self.got = got
+
+
+_REFUSED = re.compile(r"\b40[13]\b|authenticat|unauthori[sz]ed|permission|forbidden|(invalid|incorrect).{0,10}api.?key", re.IGNORECASE)
+_BUSY = re.compile(r"\b(429|503|529)\b|rate.?limit|too many requests|overload", re.IGNORECASE)
+_TOO_SLOW = re.compile(r"time[d ]{0,2}-?out|timeout", re.IGNORECASE)
+_NOT_REACHED = re.compile(r"connection|\b50[02]\b|temporarily unavailable", re.IGNORECASE)
+BUSY = "the model was busy"
+TOO_SLOW = "the model did not answer in time"
+NOT_REACHED = "the connection to the model failed"
+# These come back fast. A call that timed out has used three limits already, so that one waits for a later reading.
+TRIED_AGAIN_AT_ONCE = (BUSY, NOT_REACHED)
+
+
+def what_went_wrong(error):
+    """(words for the person, whether the same call may work later) for an error of Hermes's model call."""
+    status = getattr(error, "status_code", None)
+    said = f"{type(error).__name__} {error}"
+    if isinstance(error, ValueError):
+        return "the model did not answer in the asked form", False
+    if status in (401, 403) or _REFUSED.search(said):
+        return "the model refused the sign-in", False
+    if status in (429, 503, 529) or _BUSY.search(said):
+        return BUSY, True
+    if isinstance(error, TimeoutError) or status in (408, 504) or _TOO_SLOW.search(said):
+        return TOO_SLOW, True
+    if isinstance(error, ConnectionError) or status in (500, 502) or _NOT_REACHED.search(said):
+        return NOT_REACHED, True
+    return "the model call failed", False
+
+
+def has_second_model(services, deadline):
+    """Whether the person set a model for Hermes to use when the first does not answer. What cannot be
+    learned is no second model."""
+    for key in ("fallback_providers", "fallback_model", f"auxiliary.{LLM_TASK}.fallback_chain"):
+        try:
+            output = schedule.hermes_output(services.profile_home, deadline, "config", "get", key, "--json", time_limit=30)
+            if json.loads(output):
+                return True
+        except Exception:  # noqa: BLE001, S110 Hermes ends with an error for a setting nobody made
+            pass
+    return False
+
+
+def seconds_for_a_call(deadline, most, after_waiting=0):
+    """The limit to give the next call: a third of what is left, so that Hermes's three tries fit and the result
+    is still delivered in time. 0: start none."""
+    kept = after_waiting + SECONDS_KEPT_TO_DELIVER
+    try:
+        left = deadline.limit(kept + HERMES_TRIES * most) - kept
+    except AuditFailed:
+        return 0
+    limit = min(most, left / HERMES_TRIES)
+    return limit if limit >= FEWEST_SECONDS_FOR_A_CALL else 0
 
 
 def squeezed(text):
@@ -204,26 +279,63 @@ class _Reader(ReadableCode):
         }
 
 
-def read(llm, folder, scanner_findings, secret_hits, scrub=None):
+class _Calls:
+    """The calls of one reading. One of them in all is tried again when the model was busy or not reached."""
+
+    def __init__(self, llm, deadline, most_seconds, words, scrub):
+        self.llm, self.deadline, self.most_seconds, self.words, self.scrub = llm, deadline, most_seconds, words, scrub
+        self.has_another_try = True
+
+    def answer_to(self, blocks):
+        while True:
+            limit = seconds_for_a_call(self.deadline, self.most_seconds)
+            if not limit:
+                raise ReadingFailed("the time for this audit ran out", is_passing=True)
+            try:
+                return self.llm.structured(
+                    INSTRUCTIONS + CHECKLIST.read_text(), blocks, schema=REPLY,
+                    task=LLM_TASK, purpose="tokdio.reading", temperature=0.0, max_tokens=8000, timeout=limit,
+                )
+            except Exception as error:  # noqa: BLE001 any provider or configuration error of the host
+                reason, is_passing = what_went_wrong(error)
+                if reason in TRIED_AGAIN_AT_ONCE and self.has_another_try and seconds_for_a_call(
+                        self.deadline, self.most_seconds, SECONDS_BEFORE_ANOTHER_TRY):
+                    self.has_another_try = False
+                    time.sleep(SECONDS_BEFORE_ANOTHER_TRY)
+                    continue
+                detail = self.words(self.scrub(f"{type(error).__name__}: {error}"), 150)
+                raise ReadingFailed(f"{reason} ({detail})", is_passing) from None
+
+
+def read(llm, folder, scanner_findings, secret_hits, scrub=None, deadline=None, second_model=None):
     """(all findings, dropped count, model name). `llm` is Hermes's services.llm; `scrub` is
-    Hermes's own redaction, for secrets that no scanner knew."""
+    Hermes's own redaction, for secrets that no scanner knew. A failure after an answer
+    carries what was read in ReadingFailed.got."""
     reader = _Reader(folder, scanner_findings, secret_hits, scrub)
+    deadline = deadline or Deadline()
+    has_second = second_model is not None and second_model(deadline)
+    most_seconds = MOST_SECONDS_WITH_A_SECOND_MODEL if has_second else MOST_SECONDS_FOR_A_CALL
+    calls = _Calls(llm, deadline, most_seconds, reader.words, reader.scrub)
     wanted, seen, model = [], set(), None
+    answered, code_was_read = False, False
     for call in range(1, MOST_CALLS + 1):
         blocks = reader.question(wanted)
+        shows_code = len(blocks) > 1
         if call == MOST_CALLS:
             blocks.append('This is the last call: "read" must be empty.')
         try:
-            answer = llm.structured(
-                INSTRUCTIONS + CHECKLIST.read_text(), blocks, schema=REPLY,
-                task=LLM_TASK, purpose="tokdio.reading", temperature=0.0, max_tokens=8000, timeout=300,
-            )
-        except Exception as error:  # noqa: BLE001 any provider or configuration error of the host
-            reason = reader.words(f"{type(error).__name__}: {error}", 200)
-            raise ReadingFailed(f"the model call failed ({reason})") from None
+            answer = calls.answer_to(blocks)
+            if schema_check.problems(answer.data, REPLY):
+                raise ReadingFailed("the model did not answer in the asked form")
+        except ReadingFailed as failure:
+            if not answered:
+                raise
+            how_much = READ_ONLY_PART if code_was_read else READ_NONE
+            raise ReadingFailed(
+                f"{how_much}: {failure}", failure.is_passing, (reader.result(), reader.dropped, model)
+            ) from None
         model = answer.model
-        if schema_check.problems(answer.data, REPLY):
-            raise ReadingFailed("the model did not answer in the asked form")
+        answered, code_was_read = True, code_was_read or shows_code
         reader.take(answer.data)
         wanted = [
             path for path in dict.fromkeys(answer.data["read"]) if path in reader.files and path not in seen

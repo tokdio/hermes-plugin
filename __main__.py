@@ -62,13 +62,27 @@ def main(arguments):
     scanning = steps.add_parser("scan")
     scanning.add_argument("folder")
     scanning.add_argument("--trivy-list", default="")
+    listing = actions.add_parser("malicious-list", help=argparse.SUPPRESS)  # for Kata's scanner, which has no network
+    listing.add_argument("folder")
     asked = parser.parse_args(arguments)
     _package()
+    if asked.action == "malicious-list":
+        return _malicious_list(asked.folder)
     if asked.action == "scan-job":
         return _scan_job(asked)
     from tokdio_plugin import commands
 
     return commands.audit_command(_services(), print, asked.target, no_model=True)
+
+
+def _malicious_list(folder):
+    from tokdio_plugin import malicious
+    from tokdio_plugin.process import Deadline
+
+    note = malicious.refresh(folder, Deadline(), older_than=0)
+    if note:
+        print(f"tokdio malicious-list: {note}")
+    return 1 if note else 0
 
 
 def _scan_job(asked):

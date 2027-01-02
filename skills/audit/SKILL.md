@@ -14,7 +14,7 @@ description: Use when the person asks to audit, security-check or scan a reposit
 - **An `error` means there is no result.** Say the audit failed and why. Never say nothing
   was found.
 - Say first what did not run (`not_run`), in one or two sentences. If `reading_failed` is set,
-  say that no model read the code and that only the scanners' results are there.
+  say what it says: the model read none or only part of the code. Then never say that the code was reviewed.
 - Then the counts by severity, and the few findings that matter most: what, where, and the
   fixed version. Say which findings only the model made, and that a person has to confirm them.
 - A leaked key or password has to be replaced, not only removed from the file. A new commit does

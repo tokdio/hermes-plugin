@@ -5,6 +5,8 @@ from datetime import UTC, datetime
 from html import escape
 from pathlib import Path
 
+from .reading import READ_NONE, READ_ONLY_PART
+
 SECTIONS = (
     ("fix-first", "Fix first"),
     ("hand-over", "Safe to hand to an agent"),
@@ -31,6 +33,7 @@ STEP_NAMES = {
     "passwords": "Whether passwords are kept readable", "source-maps": "Whether the site hands out its source code",
     "licences": "Licences that forbid closed use (Trivy)",
     "versions": "Versions that are too old or do not agree (endoflife.date)",
+    "malicious-packages": "Packages that are known malware (OpenSSF's list)",
 }
 MOST_NOT_READ_SHOWN = 10
 LOOK = Path(__file__).parent / "look"  # Kata's own fonts and mark, inside the page: it loads nothing from anywhere.
@@ -89,6 +92,14 @@ def _fonts():
     )
 
 
+def _read_in_part(step):
+    return step["step"] == "reading" and step["note"].startswith((READ_ONLY_PART, READ_NONE))
+
+
+def _how_it_ended(step):
+    return "not finished" if _read_in_part(step) else step["result"].replace("-", " ")
+
+
 def not_run(document):
     """What this audit does not say, the steps of this run first."""
     gaps = []
@@ -97,6 +108,8 @@ def not_run(document):
         if step["result"] == "nothing-to-scan":
             missing = "found no list of packages, so there was none to check" if step["step"] == "trivy" else "found nothing to check"
             gaps.append(f"{name}: {missing}.")
+        elif _read_in_part(step):
+            gaps.append(f"{name}: {step['note']}. What it found is here.")
         elif step["result"] != "ran":
             gaps.append(f"{name}: {step['result'].replace('-', ' ')} ({step['note']}).")
         elif step["note"]:
@@ -172,7 +185,7 @@ def render(document):
     left_out += [f"Scanner settings not followed: {path}" for path in skipped["settings_not_followed"]]
     how_it_ran = [
         " ".join(filter(None, (STEP_NAMES[step["step"]], step["version"])))
-        + f": {step['result'].replace('-', ' ')}, isolation {step['isolation']}"
+        + f": {_how_it_ended(step)}, isolation {step['isolation']}"
         + (f", data of {step['data']}" if step["data"] else "")
         for step in document["coverage"]
     ]

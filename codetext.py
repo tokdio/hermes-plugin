@@ -33,6 +33,10 @@ _TEST = re.compile(
     r"(^|/)(tests?|specs?|__tests__|__mocks__|e2e|cypress|fixtures?|testdata|test-data|mocks?|stories|examples?)/"
     r"|(^|/)(test_[^/]*|[^/]*[._-](test|tests|spec|stories|mock)\.[^/]+|conftest\.py)$", re.IGNORECASE,
 )
+# What else holds made-up values: "config.example.json", ".env.sample", "__fixtures__/". Only how bad a
+# guessed secret is asks about these; for every other check they stay ordinary files.
+# A plain "*.template" is not among them: a CloudFormation template is real configuration.
+_EXAMPLE = re.compile(r"(^|/)(samples?|__fixtures__)/|\.(example|sample)(\.[^./]+)?$|\.env\.template$", re.IGNORECASE)
 
 
 def texts(files, not_read, deadline):
@@ -73,12 +77,22 @@ def toml(text):
     return tomllib.loads(text)
 
 
+def toml_of_any_length(text):
+    """For a lockfile, which a tool writes: long, and without keys of many parts."""
+    return tomllib.loads(text)
+
+
 def line_at(text, position):
     return text.count("\n", 0, position) + 1
 
 
 def is_test(path):
     return _TEST.search(path) is not None
+
+
+def is_sample_place(path):
+    """A test, spec, fixture or example file: a secret there is most likely made up."""
+    return is_test(path) or _EXAMPLE.search(path) is not None
 
 
 def _own_folders(folder):

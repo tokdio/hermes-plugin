@@ -1,10 +1,11 @@
 """One round with Kata, for a scheduled job: print what a person should hear, or nothing."""
 
+import functools
 import json
 import os
 from pathlib import Path
 
-from . import advice, audit, levels, source
+from . import advice, audit, levels, reading, reading_retries, source
 from .checked import why_it_stopped
 from .kata import Kata, KataFailed, KataRefused
 from .process import ACCOUNT_NOT_ALLOWED, OTHER_FAILURE, AuditFailed, Deadline
@@ -72,6 +73,7 @@ def _verify(kata, settings, request, data_folder, deadline):
             code, data_folder, deadline, job_id=request["job_id"], ask_registries=settings.ask_public_registries,
         )
     kata.send_audit(result.findings_file.read_bytes())
+    reading_retries.after_audit(data_folder, repository, result)
 
 
 def _look(kata, services, settings, request, deadline):
@@ -83,6 +85,7 @@ def _look(kata, services, settings, request, deadline):
             result = audit.run(
                 code, services.data_dir, deadline, llm=services.llm, job_id=request["job_id"], scrub=services.redaction.redact,
                 ask_registries=settings.ask_public_registries,
+                second_model=functools.partial(reading.has_second_model, services),
             )
         kata.send_audit(result.findings_file.read_bytes())
     except Exception as failure:
@@ -93,6 +96,35 @@ def _look(kata, services, settings, request, deadline):
         except KataFailed as not_told:
             raise AuditFailed(f"{failure}. Kata does not know: {not_told}") from None
         raise
+    reading_retries.after_audit(services.data_dir, repository, result)
+
+
+def _read_again(kata, services, settings, deadline):
+    """A reading that stopped for a passing reason, tried once more: the default branch as it is now,
+    sent to Kata without having been asked for."""
+    taken = reading_retries.take(services.data_dir)
+    if taken is None:
+        return
+    repository = taken.repository
+    address = settings.address_of(repository)
+    if address is None or repository.casefold() not in (name.casefold() for name in kata.repositories()):
+        reading_retries.forget(services.data_dir, repository)
+        return
+    with source.cloned(address, repository, deadline) as code:
+        result = audit.run(
+            code, services.data_dir, deadline, llm=services.llm, scrub=services.redaction.redact,
+            ask_registries=settings.ask_public_registries, second_model=functools.partial(reading.has_second_model, services),
+        )
+    if not reading_retries.is_still_wanted(services.data_dir, taken):
+        return
+    # A try that read nothing tells Kata nothing new.
+    if not result.reading_failure or result.reading_partial:
+        try:
+            kata.send_audit(result.findings_file.read_bytes())
+        except KataRefused:
+            reading_retries.finish(services.data_dir, taken, again=False)
+            raise
+    reading_retries.finish(services.data_dir, taken, again=result.reading_may_be_retried)
 
 
 def _do_the_work(services, say, settings):
@@ -107,6 +139,8 @@ def _do_the_work(services, say, settings):
         _look(kata, services, settings, audits[0], Deadline(AUDIT_TIME_LIMIT_SECONDS))
     if wanted_advice:
         _advise(kata, services, settings, wanted_advice[0], Deadline(AUDIT_TIME_LIMIT_SECONDS))
+    if not audits and not wanted_advice:
+        _read_again(kata, services, settings, Deadline(AUDIT_TIME_LIMIT_SECONDS))
 
 
 def _exchange_levels(_services, _say, settings):

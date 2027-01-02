@@ -131,7 +131,8 @@
               "passwords",
               "source-maps",
               "licences",
-              "versions"
+              "versions",
+              "malicious-packages"
             ]
           },
           "version": {

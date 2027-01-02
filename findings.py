@@ -3,7 +3,8 @@
 import hashlib
 import re
 
-from .codetext import is_test
+from .codetext import is_sample_place, is_test
+from .scanners import AI_TOOL_RULES
 
 SEVERITIES = ("critical", "high", "medium", "low", "unknown")
 
@@ -116,6 +117,16 @@ _WORDS_FOR = {"gcp-api-key": {
 }}
 
 
+# gitleaks' rules that guess from what stands beside a value, and our own for AI tools' files, know no maker's
+# form of key. Every other rule does, and what it finds is a real key wherever it stands.
+GUESSING_RULES = {"generic-api-key", "curl-auth-header", "curl-auth-user", "jwt"}
+IN_A_SAMPLE_PLACE = {
+    "why": "It stands in a test or example file, so it is probably a sample; check that it was never a real key.",
+    "what_to_do": "Check that it was never a real key. If it was, make a new one first, then take this one out of the file. "
+                  "If it never was, leave this finding with that reason.",
+}
+
+
 def secret_findings(hits):
     """One finding per place; the subject counts the rule's hits in that file."""
     findings, seen = [], {}
@@ -123,16 +134,17 @@ def secret_findings(hits):
         seen[hit.path, hit.rule] = count = seen.get((hit.path, hit.rule), 0) + 1
         if _is_published(hit.value):  # Counted all the same, so that the others keep their number.
             continue
+        is_sample = (hit.rule in GUESSING_RULES or hit.rule in AI_TOOL_RULES) and is_sample_place(hit.path)
         findings.append(finding(
-            "secret", "gitleaks/secret", f"{hit.rule} #{count}", hit.path, hit.line, "high",
-            f"A secret is written in this file ({hit.rule})", **_WORDS_FOR.get(hit.rule, {}),
+            "secret", "gitleaks/secret", f"{hit.rule} #{count}", hit.path, hit.line, "low" if is_sample else "high",
+            f"{'What looks like a secret' if is_sample else 'A secret'} is written in this file ({hit.rule})",
+            **(IN_A_SAMPLE_PLACE if is_sample else _WORDS_FOR.get(hit.rule, {})),
         ))
     return findings
 
 
-# These rules guess from the name beside a value. In a long history most of what they find are
-# checksums, logs, examples and short-lived tokens, so there they count only in a file that is made to hold keys.
-GUESSING_RULES = {"generic-api-key", "curl-auth-header", "curl-auth-user", "jwt"}
+# In a long history most of what the guessing rules find are checksums, logs, examples and short-lived
+# tokens, so there they count only in a file that is made to hold keys.
 MADE_TO_HOLD_KEYS = re.compile(r"(^|/)\.env(?!.*(example|sample|template|dist|test))[^/]*$", re.IGNORECASE)
 STANDS_FOR_A_KEY = re.compile(r"placeholder|example|x{6}", re.IGNORECASE)
 BODY_OF_A_PRIVATE_KEY = re.compile(r"[A-Za-z0-9+/=]{40}")
